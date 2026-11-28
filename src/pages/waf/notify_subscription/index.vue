@@ -57,7 +57,8 @@
                   <t-button
                     size="small"
                     variant="dashed"
-                    :disabled="channel.status === 0"
+                    :loading="isAddingSubscription(row.messageType, channel.id)"
+                    :disabled="channel.status === 0 || isAddingSubscription(row.messageType, channel.id)"
                     @click="handleAddSubscription(row.messageType, channel)"
                   >
                     <add-icon size="14px" />
@@ -265,6 +266,12 @@ const batchConfigVisible = ref(false);
 const batchConfigChannelType = ref('');
 const batchConfigChannelName = ref('');
 const globalDialogVisible = ref(false);
+const addingKeys = ref<Record<string, boolean>>({});
+const batchAdding = ref(false);
+
+function isAddingSubscription(messageType: string, channelId: string) {
+  return Boolean(addingKeys.value[`${messageType}::${channelId}`]);
+}
 
 const tableColumns = computed<TableProps['columns']>(() => {
   const columns: any[] = [
@@ -520,6 +527,11 @@ function handleDeleteSubscription(messageType: string, channelId: string) {
 }
 
 async function addSubscription(messageType: string, channelId: string, recipients: string, silent = false) {
+  const lockKey = `${messageType}::${channelId}`;
+  if (addingKeys.value[lockKey]) {
+    return false;
+  }
+  addingKeys.value[lockKey] = true;
   try {
     const data = {
       message_type: messageType,
@@ -550,6 +562,8 @@ async function addSubscription(messageType: string, channelId: string, recipient
     }
     await loadSubscriptionList();
     return false;
+  } finally {
+    delete addingKeys.value[lockKey];
   }
 }
 
@@ -633,44 +647,52 @@ function onEmailDialogClose() {
 
 // 批量增加订阅
 async function handleBatchAdd(channelType: string) {
+  if (batchAdding.value) {
+    return;
+  }
   const channelsOfType = getChannelsByType(channelType);
   if (channelsOfType.length === 0) {
     MessagePlugin.warning(`当前没有可用的${getChannelTypeName(channelType)}渠道`);
     return;
   }
 
-  let successCount = 0;
-  let failCount = 0;
+  batchAdding.value = true;
+  try {
+    let successCount = 0;
+    let failCount = 0;
 
-  // 为所有消息类型和该类型的所有渠道添加订阅
-  for (const messageType of messageTypes.value) {
-    for (const channel of channelsOfType) {
-      const subscription = getSubscription(messageType.type, channel.id);
-      if (!subscription && channel.status === 1) {
-        const result = await addSubscription(messageType.type, channel.id, '', true); // silent模式
-        if (result) {
-          successCount++;
-        } else {
-          failCount++;
+    // 为所有消息类型和该类型的所有渠道添加订阅
+    for (const messageType of messageTypes.value) {
+      for (const channel of channelsOfType) {
+        const subscription = getSubscription(messageType.type, channel.id);
+        if (!subscription && channel.status === 1) {
+          const result = await addSubscription(messageType.type, channel.id, '', true); // silent模式
+          if (result) {
+            successCount++;
+          } else {
+            failCount++;
+          }
         }
       }
     }
-  }
 
-  // 显示汇总结果
-  if (successCount > 0 || failCount > 0) {
-    const channelName = getChannelTypeName(channelType);
-    if (failCount === 0) {
-      MessagePlugin.success(t('page.notify_subscription.batch_add_success', { channel: channelName, count: successCount }));
-    } else if (successCount === 0) {
-      MessagePlugin.error(t('page.notify_subscription.batch_add_failed', { channel: channelName, count: failCount }));
+    // 显示汇总结果
+    if (successCount > 0 || failCount > 0) {
+      const channelName = getChannelTypeName(channelType);
+      if (failCount === 0) {
+        MessagePlugin.success(t('page.notify_subscription.batch_add_success', { channel: channelName, count: successCount }));
+      } else if (successCount === 0) {
+        MessagePlugin.error(t('page.notify_subscription.batch_add_failed', { channel: channelName, count: failCount }));
+      } else {
+        MessagePlugin.warning(
+          t('page.notify_subscription.batch_add_partial', { channel: channelName, success: successCount, fail: failCount }),
+        );
+      }
     } else {
-      MessagePlugin.warning(
-        t('page.notify_subscription.batch_add_partial', { channel: channelName, success: successCount, fail: failCount }),
-      );
+      MessagePlugin.info(t('page.notify_subscription.batch_add_already_exist', { channel: getChannelTypeName(channelType) }));
     }
-  } else {
-    MessagePlugin.info(t('page.notify_subscription.batch_add_already_exist', { channel: getChannelTypeName(channelType) }));
+  } finally {
+    batchAdding.value = false;
   }
 }
 
