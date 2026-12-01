@@ -17,3 +17,12 @@ export function fileManageDelApi(params: Record<string, any>) {
     params,
   });
 }
+
+/** 文件管理 - 批量删除文件 */
+export function fileManageBatchDelApi(data: { ids: string[] }) {
+  return request({
+    url: '/file/batch_delete',
+    method: 'post',
+    data,
+  });
+}

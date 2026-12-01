@@ -1,8 +1,38 @@
 <template>
   <div>
     <t-card class="list-card-container">
-      <t-row justify="space-between">
-        <div class="left-operation-container"></div>
+      <t-row justify="space-between" align="middle">
+        <div class="left-operation-container">
+          <t-button
+            theme="danger"
+            variant="outline"
+            :disabled="selectedRowKeys.length === 0"
+            @click="handleClickBatchDelete"
+          >
+            {{ t('page.filemanage.button_batch_delete') }}<span v-if="selectedRowKeys.length > 0"> ({{ selectedRowKeys.length }})</span>
+          </t-button>
+          <t-button
+            theme="default"
+            variant="outline"
+            :style="{ marginLeft: '8px' }"
+            :disabled="selectableFilteredFiles.length === 0"
+            @click="handleSelectAllDeletable"
+          >
+            {{ t('page.filemanage.button_select_all_deletable') }}
+          </t-button>
+          <t-button
+            v-if="selectedRowKeys.length > 0"
+            theme="default"
+            variant="text"
+            :style="{ marginLeft: '4px' }"
+            @click="handleClearSelection"
+          >
+            {{ t('page.filemanage.button_clear_selection') }}
+          </t-button>
+          <span v-if="selectedRowKeys.length > 0" class="selected-summary">
+            {{ t('page.filemanage.selected_summary', { count: selectedFiles.length, size: selectedTotalSizeText }) }}
+          </span>
+        </div>
         <div class="right-operation-container">
           <t-form ref="searchForm" :data="searchformData" :label-width="300" layout="inline" colon :style="{ marginBottom: '8px' }">
             <t-form-item>
@@ -25,10 +55,12 @@
           vertical-align="top"
           hover
           :selected-row-keys="selectedRowKeys"
+          :reserve-selected-row-on-paginate="true"
           :loading="dataLoading"
           :filter-value="filterValue"
           :sort="sortInfo"
           :pagination="tablePagination"
+          @select-change="handleSelectChange"
           @page-change="rehandlePageChange"
           @sort-change="handleSortChange"
           @filter-change="handleFilterChange"
@@ -67,21 +99,53 @@
       @confirm="onConfirmDelete"
     >
     </t-dialog>
+
+    <t-dialog
+      v-model:visible="batchConfirmVisible"
+      :header="t('page.filemanage.batch_delete_confirm_header')"
+      :confirm-btn="{ content: t('common.confirm'), theme: 'danger', loading: batchDeleting }"
+      :cancel-btn="{ content: t('common.cancel'), disabled: batchDeleting }"
+      :close-on-overlay-click="!batchDeleting"
+      :close-btn="!batchDeleting"
+      width="560px"
+      @confirm="onConfirmBatchDelete"
+      @cancel="onCancelBatchDelete"
+    >
+      <div class="batch-confirm-body">
+        <p class="batch-confirm-summary">
+          {{ t('page.filemanage.batch_delete_confirm_summary', { count: selectedFiles.length, size: selectedTotalSizeText }) }}
+        </p>
+        <t-alert
+          v-if="hasMainLogSelected"
+          theme="warning"
+          :message="t('page.filemanage.batch_delete_main_log_warning')"
+          style="margin-bottom: 12px"
+        />
+        <div class="batch-file-list">
+          <div v-for="item in selectedFiles" :key="item.id" class="batch-file-item">
+            <span class="batch-file-path" :title="item.path">{{ item.path }}</span>
+            <span class="batch-file-size">{{ item.size }}</span>
+          </div>
+        </div>
+      </div>
+    </t-dialog>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref, watch } from 'vue';
+import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { MessagePlugin } from 'tdesign-vue-next';
 import type { PageInfo, TableProps } from 'tdesign-vue-next';
 import { FileIcon, FolderIcon } from 'tdesign-icons-vue-next';
 
-import { fileManageDelApi, fileManageListApi } from '@/apis/filemanage';
+import { fileManageBatchDelApi, fileManageDelApi, fileManageListApi } from '@/apis/filemanage';
 
 const { t } = useI18n();
 
 const confirmVisible = ref(false);
+const batchConfirmVisible = ref(false);
+const batchDeleting = ref(false);
 const dataLoading = ref(false);
 const originalData = ref<Record<string, any>[]>([]); // 备份原始数据用于搜索和排序
 const selectedRowKeys = ref<(string | number)[]>([]);
@@ -95,7 +159,7 @@ const sortInfo = ref<{ sortBy: string; descending: boolean }>({
 });
 // 过滤状态
 const filterValue = ref<Record<string, any>>({});
-const rowKey = 'path';
+const rowKey = 'id';
 const deleteId = ref('');
 
 const pagination = reactive({
@@ -105,6 +169,15 @@ const pagination = reactive({
 });
 
 const columns = computed<TableProps['columns']>(() => [
+  {
+    colKey: 'row-select',
+    type: 'multiple',
+    width: 50,
+    fixed: 'left',
+    checkProps: ({ row }: { row: Record<string, any> }) => ({
+      disabled: !row.can_delete,
+    }),
+  },
   { align: 'left', width: 100, colKey: 'op', title: t('common.op') },
   {
     title: t('page.filemanage.label_name'),
@@ -250,6 +323,27 @@ const pagedData = computed(() => {
   return filteredAndSortedAll.value.slice(start, end);
 });
 
+// 当前筛选结果中所有可删除的文件
+const selectableFilteredFiles = computed(() => filteredAndSortedAll.value.filter((item) => item.can_delete));
+
+// 当前已勾选的文件对象列表（仅保留可删除文件）
+const selectedFiles = computed(() => {
+  if (!selectedRowKeys.value.length) {
+    return [];
+  }
+  const selectedSet = new Set(selectedRowKeys.value);
+  return originalData.value.filter((item) => item.can_delete && selectedSet.has(item.id));
+});
+
+// 已选文件总字节数格式化展示
+const selectedTotalSizeText = computed(() => {
+  const totalBytes = selectedFiles.value.reduce((sum, item) => sum + (parseInt(item.size_bytes, 10) || 0), 0);
+  return formatFileSize(totalBytes);
+});
+
+// 已选文件中是否包含主日志数据库 local_log.db
+const hasMainLogSelected = computed(() => selectedFiles.value.some((item) => item.name === 'local_log.db'));
+
 watch(
   () => filteredAndSortedAll.value.length,
   (newTotal) => {
@@ -279,6 +373,7 @@ async function getList(type: string) {
     const { data } = await fileManageListApi(params);
     originalData.value = data.files || [];
     pagination.total = data.total;
+    selectedRowKeys.value = [];
   } catch (e) {
     console.log(e);
   } finally {
@@ -295,6 +390,7 @@ function handleReset() {
     descending: true,
   };
   pagination.current = 1;
+  selectedRowKeys.value = [];
 }
 
 // 处理排序变化
@@ -306,10 +402,98 @@ function handleSortChange(sorter: any) {
   pagination.current = 1;
 }
 
-// 处理过滤变化
+// 处理过滤变化（自动裁剪已隐藏在筛选结果外的勾选项，防止静默误删）
 function handleFilterChange(val: Record<string, any>) {
   filterValue.value = val || {};
   pagination.current = 1;
+  nextTick(() => {
+    const visibleDeletableIds = new Set(selectableFilteredFiles.value.map((item) => item.id));
+    selectedRowKeys.value = selectedRowKeys.value.filter((id) => visibleDeletableIds.has(id));
+  });
+}
+
+// 表格多选变化（防御性过滤，仅保留 can_delete=true 的文件 ID）
+function handleSelectChange(value: (string | number)[]) {
+  const deletableIds = new Set(originalData.value.filter((item) => item.can_delete).map((item) => item.id));
+  selectedRowKeys.value = (value || []).filter((id) => deletableIds.has(id));
+}
+
+// 一键选中当前筛选结果中全部可删除文件（跨页）
+function handleSelectAllDeletable() {
+  selectedRowKeys.value = selectableFilteredFiles.value.map((item) => item.id);
+}
+
+// 清空已选
+function handleClearSelection() {
+  selectedRowKeys.value = [];
+}
+
+// 打开批量删除确认弹窗
+function handleClickBatchDelete() {
+  if (!selectedFiles.value.length) {
+    return;
+  }
+  batchConfirmVisible.value = true;
+}
+
+async function onConfirmBatchDelete() {
+  const ids = selectedFiles.value.map((item) => item.id as string);
+  if (!ids.length || batchDeleting.value) {
+    return;
+  }
+  batchDeleting.value = true;
+  try {
+    const res: any = await fileManageBatchDelApi({ ids });
+    const result = (res && res.data) || {};
+    const deletedCount = result.deleted_count || 0;
+    const failedCount = result.failed_count || 0;
+    const failedItems: any[] = result.failed_items || [];
+    if (failedCount > 0) {
+      const details = failedItems
+        .slice(0, 3)
+        .map((item) => `${item.path || item.name || item.id}(${item.reason})`)
+        .join('；');
+      MessagePlugin.warning(
+        t('page.filemanage.batch_delete_partial', {
+          deleted: deletedCount,
+          failed: failedCount,
+          details: failedItems.length > 3 ? `${details}...` : details,
+        }),
+      );
+    } else {
+      MessagePlugin.success(t('page.filemanage.batch_delete_success', { count: deletedCount || ids.length }));
+    }
+    batchConfirmVisible.value = false;
+    selectedRowKeys.value = [];
+    await getList('all');
+  } catch (e) {
+    console.log(e);
+    MessagePlugin.error(t('page.filemanage.batch_delete_failed'));
+  } finally {
+    batchDeleting.value = false;
+  }
+}
+
+function onCancelBatchDelete() {
+  if (batchDeleting.value) {
+    return;
+  }
+  batchConfirmVisible.value = false;
+}
+
+function formatFileSize(size: number | string) {
+  const num = Number(size) || 0;
+  const unit = 1024;
+  if (num < unit) {
+    return `${num} B`;
+  }
+  let div = unit;
+  let exp = 0;
+  for (let n = Math.floor(num / unit); n >= unit && exp < 5; n = Math.floor(n / unit)) {
+    div *= unit;
+    exp += 1;
+  }
+  return `${(num / div).toFixed(1)} ${'KMGTPE'[exp]}B`;
 }
 
 function rehandlePageChange(curr: PageInfo) {
@@ -366,5 +550,57 @@ function onCancel() {
 .disabled {
   color: #ccc;
   cursor: not-allowed;
+}
+
+.left-operation-container {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+
+.selected-summary {
+  margin-left: 12px;
+  font-size: 13px;
+  color: var(--td-text-color-secondary, #666);
+}
+
+.batch-confirm-summary {
+  margin: 0 0 12px;
+  line-height: 1.6;
+}
+
+.batch-file-list {
+  max-height: 240px;
+  overflow-y: auto;
+  border: 1px solid var(--td-component-border, #e7e7e7);
+  border-radius: 4px;
+  padding: 6px 10px;
+  background: var(--td-bg-color-secondarycontainer, #f9f9f9);
+}
+
+.batch-file-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 4px 0;
+  font-size: 12px;
+  border-bottom: 1px dashed var(--td-component-border, #eee);
+}
+
+.batch-file-item:last-child {
+  border-bottom: none;
+}
+
+.batch-file-path {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  margin-right: 12px;
+}
+
+.batch-file-size {
+  flex-shrink: 0;
+  color: var(--td-text-color-secondary, #888);
 }
 </style>
