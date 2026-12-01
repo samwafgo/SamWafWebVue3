@@ -11,6 +11,7 @@
                 :style="{ width: '140px' }"
                 clearable
                 :placeholder="t('common.select_placeholder')"
+                @change="onCategoryChange"
               >
                 <t-option v-for="c in categoryOptions" :key="c" :value="c" :label="categoryLabel(c)" />
               </t-select>
@@ -138,17 +139,7 @@ import { useRoute } from 'vue-router';
 import type { PageInfo, TableProps } from 'tdesign-vue-next';
 import { wafAccessAuditListApi } from '@/apis/access';
 
-const TUNNEL_EVENTS = [
-  'config_tunnel_region',
-  'config_tunnel_ddns',
-  'config_tunnel_ddns_addresses',
-  'config_tunnel_ddns_resolution',
-];
-// 角色权限拒绝、静态目录变更与启动巡检
-const STATIC_ROOT_EVENTS = ['config_role_denied', 'config_static_root_change', 'config_static_root_review'];
-
-// 与后端 model/security_audit_log.go 的审计事件常量对应
-const EVENTS = [
+const ACCESS_EVENTS = [
   'login_ok',
   'login_fail',
   'otp_fail',
@@ -162,16 +153,36 @@ const EVENTS = [
   'denied',
   'bypass_ip',
   'bypass_token',
+];
+const TUNNEL_EVENTS = [
+  'config_tunnel_region',
+  'config_tunnel_ddns',
+  'config_tunnel_ddns_addresses',
+  'config_tunnel_ddns_resolution',
+];
+// 角色权限拒绝、静态目录变更与启动巡检
+const STATIC_ROOT_EVENTS = ['config_role_denied', 'config_static_root_change', 'config_static_root_review'];
+const CONFIG_BACKUP_EVENTS = ['config_backup_export', 'config_backup_import', 'config_backup_rollback'];
+const CONFIG_EVENTS = [
   'config_ssl_export_write',
+  'config_batch_task_run',
+  'config_diag_package',
+  'config_security_report',
+  'config_log_export',
+  ...CONFIG_BACKUP_EVENTS,
   ...TUNNEL_EVENTS,
   ...STATIC_ROOT_EVENTS,
-  // 网站密码访问（站点级密码那道门），与统一访问认证是两套独立功能，前缀也分开
+];
+// 网站密码访问（站点级密码那道门），与统一访问认证是两套独立功能，前缀也分开
+const HTTPAUTH_EVENTS = [
   'httpauth_login_ok',
   'httpauth_login_fail',
   'httpauth_locked',
   'httpauth_kick',
   'httpauth_expired',
   'httpauth_denied',
+];
+const APP_EVENTS = [
   'app_add',
   'app_edit',
   'app_del',
@@ -184,6 +195,16 @@ const EVENTS = [
   'app_clear_logs',
   'app_op_denied',
 ];
+
+const CATEGORY_EVENTS: Record<string, string[]> = {
+  access: ACCESS_EVENTS,
+  config: CONFIG_EVENTS,
+  httpauth: HTTPAUTH_EVENTS,
+  app: APP_EVENTS,
+};
+
+// 与后端 model/security_audit_log.go 的审计事件常量对应
+const EVENTS = [...ACCESS_EVENTS, ...CONFIG_EVENTS, ...HTTPAUTH_EVENTS, ...APP_EVENTS];
 
 // 审计分类，与后端 AuditCategory* 常量对应
 const CATEGORIES = ['access', 'httpauth', 'config', 'app'];
@@ -220,7 +241,19 @@ const pagination = reactive({ total: 0, current: 1, pageSize: 10 });
 const searchformData = reactive(initialFilters());
 const appliedFilters = reactive(initialFilters());
 
-const eventOptions = computed(() => (searchformData.object_type === 'tunnel' ? TUNNEL_EVENTS : EVENTS));
+const eventOptions = computed(() => {
+  if (searchformData.object_type === 'tunnel') return TUNNEL_EVENTS;
+  if (searchformData.category && CATEGORY_EVENTS[searchformData.category]) {
+    return CATEGORY_EVENTS[searchformData.category];
+  }
+  return EVENTS;
+});
+
+function onCategoryChange() {
+  if (searchformData.event && !eventOptions.value.includes(searchformData.event)) {
+    searchformData.event = '';
+  }
+}
 
 function eventLabel(e: string) {
   if (!e) return '-';
