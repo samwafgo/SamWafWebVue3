@@ -20,14 +20,15 @@
       <div class="table-container">
         <t-table
           :columns="columns"
-          :data="filteredAndSortedData"
+          :data="pagedData"
           :row-key="rowKey"
           vertical-align="top"
           hover
           :selected-row-keys="selectedRowKeys"
           :loading="dataLoading"
+          :filter-value="filterValue"
           :sort="sortInfo"
-          :pagination="pagination"
+          :pagination="tablePagination"
           @page-change="rehandlePageChange"
           @sort-change="handleSortChange"
           @filter-change="handleFilterChange"
@@ -70,7 +71,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue';
+import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { MessagePlugin } from 'tdesign-vue-next';
 import type { PageInfo, TableProps } from 'tdesign-vue-next';
@@ -173,13 +174,14 @@ const confirmBody = computed(() => {
   return '';
 });
 
-// 计算过滤和排序后的数据（前端本地过滤/排序/分页）
-const filteredAndSortedData = computed(() => {
+// 计算过滤和排序后的全量数据（纯计算，无副作用）
+const filteredAndSortedAll = computed(() => {
   let result = [...originalData.value];
 
   // 应用表头过滤
-  Object.keys(filterValue.value).forEach((key) => {
-    const filterVal = filterValue.value[key];
+  const activeFilters = filterValue.value || {};
+  Object.keys(activeFilters).forEach((key) => {
+    const filterVal = activeFilters[key];
     if (filterVal !== undefined && filterVal !== '' && filterVal !== null) {
       if (key === 'can_delete') {
         result = result.filter((item) => item[key] === filterVal);
@@ -192,41 +194,72 @@ const filteredAndSortedData = computed(() => {
 
   // 应用排序
   if (sortInfo.value.sortBy) {
+    const sortBy = sortInfo.value.sortBy;
+    const descending = Boolean(sortInfo.value.descending);
     result.sort((a, b) => {
-      const aVal = a[sortInfo.value.sortBy];
-      const bVal = b[sortInfo.value.sortBy];
-
-      // 数字类型排序
-      if (sortInfo.value.sortBy === 'size_bytes') {
-        const aNum = parseInt(aVal, 10) || 0;
-        const bNum = parseInt(bVal, 10) || 0;
-        return sortInfo.value.descending ? bNum - aNum : aNum - bNum;
+      // 文件大小与字节大小统一按数值排序
+      if (sortBy === 'size_bytes' || sortBy === 'size') {
+        const aNum = parseInt(a.size_bytes, 10) || 0;
+        const bNum = parseInt(b.size_bytes, 10) || 0;
+        return descending ? bNum - aNum : aNum - bNum;
       }
 
+      const aVal = a[sortBy];
+      const bVal = b[sortBy];
+
       // 日期类型排序
-      if (sortInfo.value.sortBy === 'mod_time') {
+      if (sortBy === 'mod_time') {
         const aDate = new Date(aVal).getTime() || 0;
         const bDate = new Date(bVal).getTime() || 0;
-        return sortInfo.value.descending ? bDate - aDate : aDate - bDate;
+        return descending ? bDate - aDate : aDate - bDate;
       }
 
       // 字符串类型排序
       if (typeof aVal === 'string' && typeof bVal === 'string') {
         const comparison = aVal.localeCompare(bVal);
-        return sortInfo.value.descending ? -comparison : comparison;
+        return descending ? -comparison : comparison;
       }
 
-      if (aVal < bVal) return sortInfo.value.descending ? 1 : -1;
-      if (aVal > bVal) return sortInfo.value.descending ? -1 : 1;
+      if (aVal < bVal) return descending ? 1 : -1;
+      if (aVal > bVal) return descending ? -1 : 1;
       return 0;
     });
   }
 
-  // 应用分页
-  const start = (pagination.current - 1) * pagination.pageSize;
-  const end = start + pagination.pageSize;
-  return result.slice(start, end);
+  return result;
 });
+
+// 派生分页配置：总数随过滤结果同步，当前页自动钳位避免越界空白
+const tablePagination = computed(() => {
+  const total = filteredAndSortedAll.value.length;
+  const pageSize = pagination.pageSize || 20;
+  const maxPage = Math.max(1, Math.ceil(total / pageSize));
+  const current = Math.min(Math.max(1, pagination.current || 1), maxPage);
+  return {
+    ...pagination,
+    pageSize,
+    current,
+    total,
+  };
+});
+
+// 当前页展示数据
+const pagedData = computed(() => {
+  const start = (tablePagination.value.current - 1) * tablePagination.value.pageSize;
+  const end = start + tablePagination.value.pageSize;
+  return filteredAndSortedAll.value.slice(start, end);
+});
+
+watch(
+  () => filteredAndSortedAll.value.length,
+  (newTotal) => {
+    const pageSize = pagination.pageSize || 20;
+    const maxPage = Math.max(1, Math.ceil(newTotal / pageSize));
+    if (pagination.current > maxPage) {
+      pagination.current = maxPage;
+    }
+  },
+);
 
 onMounted(() => {
   getList('all');
@@ -258,8 +291,8 @@ function handleReset() {
   searchformData.name = '';
   filterValue.value = {};
   sortInfo.value = {
-    sortBy: '',
-    descending: false,
+    sortBy: 'size_bytes',
+    descending: true,
   };
   pagination.current = 1;
 }
@@ -268,20 +301,24 @@ function handleReset() {
 function handleSortChange(sorter: any) {
   sortInfo.value = {
     sortBy: sorter?.sortBy || '',
-    descending: sorter?.descending ?? false,
+    descending: Boolean(sorter?.descending),
   };
   pagination.current = 1;
 }
 
 // 处理过滤变化
 function handleFilterChange(val: Record<string, any>) {
-  filterValue.value = val;
+  filterValue.value = val || {};
   pagination.current = 1;
 }
 
 function rehandlePageChange(curr: PageInfo) {
-  pagination.current = curr.current;
-  pagination.pageSize = curr.pageSize;
+  if (curr.pageSize !== pagination.pageSize) {
+    pagination.pageSize = curr.pageSize;
+    pagination.current = 1;
+  } else {
+    pagination.current = curr.current;
+  }
 }
 
 function handleClickDelete({ row }: { row: Record<string, any> }) {
