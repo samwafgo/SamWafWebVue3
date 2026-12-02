@@ -11,12 +11,41 @@
         </t-button>
       </div>
 
+      <t-alert v-if="!dataLoading && unsubscribedEnabledChannels.length > 0" theme="warning" class="unsubscribed-alert">
+        <template #message>
+          <div class="unsubscribed-alert-body">
+            <span>{{ t('page.notify_subscription.unsubscribed_warning', { channels: unsubscribedChannelNames }) }}</span>
+            <div class="unsubscribed-alert-actions">
+              <t-button
+                size="small"
+                theme="primary"
+                :loading="quickSubscribing"
+                :disabled="quickSubscribing || batchAdding"
+                @click="handleQuickSubscribe(commonAlertTypes)"
+              >
+                {{ t('page.notify_subscription.button_quick_subscribe_common') }}
+              </t-button>
+              <t-button
+                size="small"
+                variant="outline"
+                :loading="quickSubscribing"
+                :disabled="quickSubscribing || batchAdding"
+                @click="handleQuickSubscribe(allMessageTypeKeys)"
+              >
+                {{ t('page.notify_subscription.button_quick_subscribe_all') }}
+              </t-button>
+            </div>
+          </div>
+        </template>
+      </t-alert>
+
       <t-loading :loading="dataLoading" size="large">
         <t-table :data="tableData" :columns="tableColumns" row-key="messageType" bordered hover table-layout="auto">
           <!-- 消息类型列 -->
           <template #messageType="{ row }">
             <div class="message-type-cell">
               <div class="message-type-name">{{ row.messageTypeName }}</div>
+              <div v-if="row.messageTypeDesc" class="message-type-desc">{{ row.messageTypeDesc }}</div>
             </div>
           </template>
 
@@ -268,6 +297,19 @@ const batchConfigChannelName = ref('');
 const globalDialogVisible = ref(false);
 const addingKeys = ref<Record<string, boolean>>({});
 const batchAdding = ref(false);
+const quickSubscribing = ref(false);
+const commonAlertTypes = ['attack_info', 'rule_trigger', 'ip_ban', 'ssl_expire'];
+
+const allMessageTypeKeys = computed(() => messageTypes.value.map((m) => m.type));
+
+const unsubscribedEnabledChannels = computed(() =>
+  channelList.value.filter((ch) => {
+    if (ch.status !== 1) return false;
+    return !subscriptionList.value.some((sub) => sub.channel_id === ch.id && sub.status === 1);
+  }),
+);
+
+const unsubscribedChannelNames = computed(() => unsubscribedEnabledChannels.value.map((ch) => ch.name).join('、'));
 
 function isAddingSubscription(messageType: string, channelId: string) {
   return Boolean(addingKeys.value[`${messageType}::${channelId}`]);
@@ -278,7 +320,7 @@ const tableColumns = computed<TableProps['columns']>(() => {
     {
       colKey: 'messageType',
       title: t('page.notify_subscription.label_message_type'),
-      width: 200,
+      width: 240,
       fixed: 'left',
     },
   ];
@@ -295,9 +337,12 @@ const tableColumns = computed<TableProps['columns']>(() => {
 
 const tableData = computed(() => {
   return messageTypes.value.map((msgType) => {
+    const descKey = `page.notify_subscription.message_desc_${msgType.type}`;
+    const descVal = t(descKey);
     const row: Record<string, any> = {
       messageType: msgType.type,
       messageTypeName: msgType.name,
+      messageTypeDesc: descVal !== descKey ? descVal : '',
       channels: {},
     };
     // 为每个渠道类型收集该类型的所有渠道及其订阅状态
@@ -645,6 +690,54 @@ function onEmailDialogClose() {
   loadSubscriptionList();
 }
 
+// 为尚未启用任何订阅的渠道一键添加或开启指定消息类型
+async function handleQuickSubscribe(messageTypeList: string[]) {
+  if (quickSubscribing.value || batchAdding.value) {
+    return;
+  }
+  const targetChannels = [...unsubscribedEnabledChannels.value];
+  if (targetChannels.length === 0) {
+    MessagePlugin.info(t('page.notify_subscription.quick_subscribe_noop'));
+    return;
+  }
+  quickSubscribing.value = true;
+  try {
+    let successCount = 0;
+    let failCount = 0;
+    for (const ch of targetChannels) {
+      for (const msgType of messageTypeList) {
+        const existing = getSubscription(msgType, ch.id);
+        if (!existing) {
+          const ok = await addSubscription(msgType, ch.id, '', true);
+          if (ok) {
+            successCount++;
+          } else {
+            failCount++;
+          }
+        } else if (existing.status !== 1) {
+          try {
+            await toggleSubscriptionStatus(existing.id, 1);
+            successCount++;
+          } catch (e) {
+            failCount++;
+          }
+        }
+      }
+    }
+    if (successCount > 0 && failCount === 0) {
+      MessagePlugin.success(t('page.notify_subscription.quick_subscribe_success', { count: successCount }));
+    } else if (successCount > 0 && failCount > 0) {
+      MessagePlugin.warning(t('page.notify_subscription.quick_subscribe_partial', { success: successCount, fail: failCount }));
+    } else if (failCount > 0) {
+      MessagePlugin.error(t('page.notify_subscription.add_failed'));
+    } else {
+      MessagePlugin.info(t('page.notify_subscription.quick_subscribe_noop'));
+    }
+  } finally {
+    quickSubscribing.value = false;
+  }
+}
+
 // 批量增加订阅
 async function handleBatchAdd(channelType: string) {
   if (batchAdding.value) {
@@ -918,12 +1011,37 @@ async function executeBatchDisable() {
   font-size: 14px;
 }
 
+.unsubscribed-alert {
+  margin-bottom: 16px;
+}
+
+.unsubscribed-alert-body {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.unsubscribed-alert-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
 /* 消息类型单元格 */
 .message-type-cell .message-type-name {
   font-size: 14px;
   font-weight: 500;
   color: #333;
   margin-bottom: 4px;
+}
+
+.message-type-cell .message-type-desc {
+  font-size: 12px;
+  color: #8c8c8c;
+  line-height: 1.4;
 }
 
 /* 渠道表头包装器 */

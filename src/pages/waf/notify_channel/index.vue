@@ -4,6 +4,9 @@
       <t-row justify="space-between">
         <div class="left-operation-container">
           <t-button @click="handleAdd">{{ t('page.notify_channel.button_add') }}</t-button>
+          <t-button variant="outline" :style="{ marginLeft: '8px' }" @click="goToSubscription">
+            {{ t('page.notify_channel.button_go_subscription') }}
+          </t-button>
         </div>
         <div class="right-operation-container">
           <t-form ref="searchForm" :data="searchformData" :label-width="80" layout="inline" colon :style="{ marginBottom: '8px' }">
@@ -27,6 +30,22 @@
         </div>
       </t-row>
       <help-block :summary="t('page.notify_channel.alert_message')" doc="guide/NotifyChannel" />
+      <t-alert
+        v-if="lastAddedChannelName"
+        theme="info"
+        close
+        :style="{ marginBottom: '12px' }"
+        @close="lastAddedChannelName = ''"
+      >
+        <template #message>
+          <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px">
+            <span>{{ t('page.notify_channel.added_subscribe_guide', { name: lastAddedChannelName }) }}</span>
+            <t-button size="small" theme="primary" @click="goToSubscription">
+              {{ t('page.notify_channel.button_go_subscription_now') }}
+            </t-button>
+          </div>
+        </template>
+      </t-alert>
       <div class="table-container">
         <t-table
           :columns="columns"
@@ -432,6 +451,7 @@
 <script setup lang="ts">
 import { computed, defineComponent, h, onMounted, reactive, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
+import { useRouter } from 'vue-router';
 import { MessagePlugin } from 'tdesign-vue-next';
 import type { FormProps, PageInfo, TableProps } from 'tdesign-vue-next';
 
@@ -447,6 +467,12 @@ import WebhookConfig from './components/WebhookConfig.vue';
 import { buildWebhookConfig } from './webhook_presets';
 
 const { t } = useI18n();
+const router = useRouter();
+const lastAddedChannelName = ref('');
+
+function goToSubscription() {
+  router.push({ name: 'NotifySubscription' });
+}
 
 // 常见邮箱配置参考块（添加/编辑弹窗共用）
 const EmailConfigReference = defineComponent({
@@ -745,9 +771,11 @@ function normalizeSubmitData(source: Record<string, any>) {
 const onSubmit: FormProps['onSubmit'] = async ({ validateResult, firstError }) => {
   if (validateResult === true) {
     try {
-      const res = await addNotifyChannel(normalizeSubmitData(formData.value));
+      const submitData = normalizeSubmitData(formData.value);
+      const res = await addNotifyChannel(submitData);
       if (res.code === 0) {
         MessagePlugin.success(t('page.notify_channel.add_success'));
+        lastAddedChannelName.value = submitData.name || '';
         addFormVisible.value = false;
         getList();
       } else {
