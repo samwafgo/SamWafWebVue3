@@ -16,6 +16,78 @@
 
       <help-block :summary="t('page.data_retention.alert_message')" doc="guide/DataRetention" />
 
+      <!-- 统计库容量状态与大库告警 -->
+      <t-alert
+        v-if="statsStatus && statsStatus.large_db_warning"
+        theme="warning"
+        :title="t('page.data_retention.large_db_alert_title')"
+        :message="statsStatus.warning_reason"
+        style="margin-bottom: 12px"
+      />
+
+      <div v-if="statsStatus" class="stats-status-bar">
+        <div class="stats-status-metrics">
+          <t-tag theme="primary" variant="light">
+            {{ t('page.data_retention.db_engine') }}: {{ statsStatus.db_engine }}
+          </t-tag>
+          <t-tag :theme="statsStatus.large_db_warning ? 'warning' : 'default'" variant="light">
+            {{ t('page.data_retention.current_size') }}: {{ formatSizeMB(statsStatus.file_size_mb) }}
+          </t-tag>
+          <t-tag v-if="statsStatus.db_engine === 'sqlite'" theme="default" variant="light">
+            {{ t('page.data_retention.reclaimable_size') }}: {{ formatSizeMB(statsStatus.reclaimable_mb) }}
+            <span v-if="statsStatus.reclaimable_ratio > 0">({{ Math.round(statsStatus.reclaimable_ratio * 100) }}%)</span>
+          </t-tag>
+          <t-tag v-if="statsStatus.db_engine === 'sqlite' && statsStatus.wal_size_mb > 0" theme="default" variant="light">
+            {{ t('page.data_retention.wal_size') }}: {{ formatSizeMB(statsStatus.wal_size_mb) }}
+          </t-tag>
+          <t-tag v-if="statsStatus.db_engine === 'sqlite' && statsStatus.free_disk_mb > 0" theme="default" variant="light">
+            {{ t('page.data_retention.free_disk') }}: {{ formatSizeMB(statsStatus.free_disk_mb) }}
+          </t-tag>
+          <span v-if="statsStatus.last_op_error" class="stats-last-err">
+            {{ t('page.data_retention.last_maint_failed', { err: statsStatus.last_op_error }) }}
+          </span>
+          <span v-else-if="statsStatus.last_op_time" class="stats-last-info">
+            {{ t('page.data_retention.last_maint_done', { op: statsStatus.last_op, time: statsStatus.last_op_time }) }}
+            <template v-if="statsStatus.last_op === 'cleanup'">
+              · {{ t('page.data_retention.last_maint_cleanup_detail', { rows: statsStatus.last_deleted_rows }) }}
+            </template>
+            <template v-if="statsStatus.last_reclaimed_mb > 0">
+              · {{ t('page.data_retention.last_maint_vacuum_detail', { mb: statsStatus.last_reclaimed_mb }) }}
+            </template>
+          </span>
+        </div>
+        <div class="stats-status-actions">
+          <t-button
+            theme="warning"
+            variant="outline"
+            :loading="statsStatus.maint_running && statsStatus.maint_mode === 'cleanup'"
+            :disabled="statsStatus.maint_running"
+            @click="handleRunAllCleanup"
+          >
+            {{
+              statsStatus.maint_running && statsStatus.maint_mode === 'cleanup'
+                ? t('page.data_retention.running_cleanup')
+                : t('page.data_retention.btn_run_cleanup')
+            }}
+          </t-button>
+          <t-tooltip :content="statsStatus.vacuum_note || ''">
+            <t-button
+              theme="primary"
+              variant="outline"
+              :loading="statsStatus.maint_running && statsStatus.maint_mode === 'vacuum'"
+              :disabled="statsStatus.maint_running || !statsStatus.supports_vacuum"
+              @click="handleVacuumStats"
+            >
+              {{
+                statsStatus.maint_running && statsStatus.maint_mode === 'vacuum'
+                  ? t('page.data_retention.running_vacuum')
+                  : t('page.data_retention.btn_vacuum')
+              }}
+            </t-button>
+          </t-tooltip>
+        </div>
+      </div>
+
       <div class="table-container">
         <t-table :columns="columns" :data="data" row-key="id" vertical-align="top" hover :loading="dataLoading">
           <template #clean_enabled="{ row }">
@@ -26,6 +98,9 @@
 
           <template #op="slotProps">
             <a class="t-button-link" @click="handleClickEdit(slotProps)">{{ t('common.edit') }}</a>
+            <a class="t-button-link" style="margin-left: 8px" @click="handleCleanTableNow(slotProps.row)">{{
+              t('page.data_retention.btn_clean_table_now')
+            }}</a>
           </template>
         </t-table>
       </div>
@@ -85,12 +160,19 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
-import { MessagePlugin } from 'tdesign-vue-next';
+import { DialogPlugin, MessagePlugin } from 'tdesign-vue-next';
 import type { FormProps, TableProps } from 'tdesign-vue-next';
 
-import { wafDataRetentionDetailApi, wafDataRetentionEditApi, wafDataRetentionListApi } from '@/apis/data_retention';
+import {
+  wafDataRetentionDetailApi,
+  wafDataRetentionEditApi,
+  wafDataRetentionListApi,
+  wafDataRetentionRunCleanupApi,
+  wafDataRetentionStatsStatusApi,
+  wafDataRetentionVacuumApi,
+} from '@/apis/data_retention';
 
 const { t } = useI18n();
 
@@ -120,6 +202,9 @@ const rules: FormProps['rules'] = {
 
 const dataLoading = ref(false);
 const data = ref<Record<string, any>[]>([]);
+const statsStatus = ref<Record<string, any> | null>(null);
+const wasMaintRunning = ref(false);
+let pollTimer: ReturnType<typeof setInterval> | null = null;
 const searchformData = reactive({});
 
 const columns = computed<TableProps['columns']>(() => [
@@ -132,12 +217,140 @@ const columns = computed<TableProps['columns']>(() => [
   { title: t('page.data_retention.last_clean_time'), colKey: 'last_clean_time', width: 180, ellipsis: true },
   { title: t('page.data_retention.last_clean_rows'), colKey: 'last_clean_rows', width: 120 },
   { title: t('page.data_retention.remarks'), colKey: 'remarks', ellipsis: true },
-  { align: 'left', fixed: 'right', width: 80, colKey: 'op', title: t('common.op') },
+  { align: 'left', fixed: 'right', width: 140, colKey: 'op', title: t('common.op') },
 ]);
 
 onMounted(() => {
   getList();
+  loadStatsStatus();
 });
+
+onBeforeUnmount(() => {
+  stopPolling();
+});
+
+function formatSizeMB(mb: number) {
+  if (!mb || mb <= 0) return '0 MB';
+  if (mb >= 1024) return `${(mb / 1024).toFixed(2)} GB`;
+  return `${Number(mb).toFixed(2)} MB`;
+}
+
+function startPolling() {
+  if (pollTimer) return;
+  pollTimer = setInterval(() => {
+    loadStatsStatus();
+  }, 2000);
+}
+
+function stopPolling() {
+  if (pollTimer) {
+    clearInterval(pollTimer);
+    pollTimer = null;
+  }
+}
+
+function loadStatsStatus() {
+  wafDataRetentionStatsStatusApi()
+    .then((res) => {
+      if (res && res.code === 0 && res.data) {
+        const running = Boolean(res.data.maint_running);
+        statsStatus.value = res.data;
+        if (running) {
+          wasMaintRunning.value = true;
+          startPolling();
+        } else {
+          stopPolling();
+          if (wasMaintRunning.value) {
+            wasMaintRunning.value = false;
+            getList();
+            if (res.data.last_op_error) {
+              MessagePlugin.warning(res.data.last_op_error);
+            } else {
+              MessagePlugin.success(
+                t('page.data_retention.last_maint_done', {
+                  op: res.data.last_op,
+                  time: res.data.last_op_time,
+                }),
+              );
+            }
+          }
+        }
+      }
+    })
+    .catch(() => {});
+}
+
+function handleRunAllCleanup() {
+  const dialog = DialogPlugin.confirm({
+    header: t('page.data_retention.confirm_run_cleanup_title'),
+    body: t('page.data_retention.confirm_run_cleanup_desc'),
+    theme: 'warning',
+    onConfirm: () => {
+      dialog.hide();
+      wafDataRetentionRunCleanupApi({ table_name: '' }).then((res) => {
+        if (res && res.code === 0) {
+          MessagePlugin.success(res.msg);
+          wasMaintRunning.value = true;
+          loadStatsStatus();
+          startPolling();
+        } else {
+          MessagePlugin.warning((res && res.msg) || '操作失败');
+        }
+      });
+    },
+  });
+}
+
+function handleCleanTableNow(row: Record<string, any>) {
+  if (statsStatus.value && statsStatus.value.maint_running) {
+    MessagePlugin.warning(t('page.data_retention.running_cleanup'));
+    return;
+  }
+  const dialog = DialogPlugin.confirm({
+    header: t('page.data_retention.confirm_clean_table_title'),
+    body: t('page.data_retention.confirm_clean_table_desc', {
+      table: row.table_name,
+      days: row.retain_days,
+      rows: row.retain_rows,
+    }),
+    theme: 'warning',
+    onConfirm: () => {
+      dialog.hide();
+      wafDataRetentionRunCleanupApi({ table_name: row.table_name }).then((res) => {
+        if (res && res.code === 0) {
+          MessagePlugin.success(res.msg);
+          wasMaintRunning.value = true;
+          loadStatsStatus();
+          startPolling();
+        } else {
+          MessagePlugin.warning((res && res.msg) || '操作失败');
+        }
+      });
+    },
+  });
+}
+
+function handleVacuumStats() {
+  const isPG = statsStatus.value && statsStatus.value.db_engine === 'postgres';
+  const dialog = DialogPlugin.confirm({
+    header: t('page.data_retention.confirm_vacuum_title'),
+    body: isPG ? t('page.data_retention.confirm_vacuum_pg_desc') : t('page.data_retention.confirm_vacuum_desc'),
+    theme: 'warning',
+    onConfirm: () => {
+      dialog.hide();
+      wafDataRetentionVacuumApi().then((res) => {
+        if (res && res.code === 0) {
+          MessagePlugin.success(res.msg);
+          wasMaintRunning.value = true;
+          loadStatsStatus();
+          startPolling();
+        } else {
+          MessagePlugin.warning((res && res.msg) || '操作失败');
+        }
+      });
+    },
+  });
+}
 
 function getList() {
   dataLoading.value = true;
@@ -212,5 +425,41 @@ function onClickCloseEditBtn() {
 
 .t-button + .t-button {
   margin-left: 8px;
+}
+
+.stats-status-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  margin-bottom: 12px;
+  border-radius: 6px;
+  background: var(--td-bg-color-secondarycontainer);
+  border: 1px solid var(--td-component-border);
+}
+
+.stats-status-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.stats-status-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.stats-last-info {
+  font-size: 12px;
+  color: var(--td-text-color-secondary);
+}
+
+.stats-last-err {
+  font-size: 12px;
+  color: var(--td-error-color);
 }
 </style>
