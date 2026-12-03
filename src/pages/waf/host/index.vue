@@ -1182,8 +1182,9 @@ function healthTip(row: Record<string, any>): string {
 /** 后端地址：IPv6 用 [] 包起来，否则会看成「地址:端口」连在一起 */
 function formatBackendAddr(row: Record<string, any>): string {
   if (!row) return '';
-  const ip = row.remote_ip || '';
-  const host = ip.indexOf(':') >= 0 ? `[${ip}]` : ip;
+  const raw = String(row.remote_ip || '').trim();
+  const ip = raw.startsWith('[') && raw.endsWith(']') ? raw.slice(1, -1) : raw;
+  const host = ip.indexOf(':') >= 0 && ip.indexOf('://') < 0 ? `[${ip}]` : ip;
   return row.remote_port ? `${host}:${row.remote_port}` : host;
 }
 
