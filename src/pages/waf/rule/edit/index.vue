@@ -732,7 +732,7 @@ const onSubmit: FormProps['onSubmit'] = ({ firstError }) => {
           resetFormData();
           router.push({ path: '/waf-host/wafrule' });
         } else {
-          MessagePlugin.warning(res.msg);
+          MessagePlugin.warning((res && res.msg) || '操作失败');
         }
       })
       .catch((e: Error) => console.log(e));
@@ -751,7 +751,7 @@ const onSubmit: FormProps['onSubmit'] = ({ firstError }) => {
           resetFormData();
           router.push({ path: '/waf-host/wafrule' });
         } else {
-          MessagePlugin.warning(res.msg);
+          MessagePlugin.warning((res && res.msg) || '操作失败');
         }
       })
       .catch((e: Error) => console.log(e));
