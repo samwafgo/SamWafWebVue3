@@ -2,13 +2,19 @@
   <div>
     <t-card class="list-card-container">
       <t-row justify="space-between">
-        <div class="left-operation-container">
-          <t-button @click="handleAdd"> {{ t('page.private_info.button_add_private_info') }} </t-button>
-        </div>
+        <div class="left-operation-container"></div>
         <div class="right-operation-container">
-          <t-form ref="searchForm" :data="searchformData" :label-width="300" layout="inline" colon :style="{ marginBottom: '8px' }">
+          <t-form ref="searchForm" :data="searchformData" layout="inline" colon :style="{ marginBottom: '8px' }">
+            <t-form-item :label="t('page.private_info.private_group_belong_cloud')" name="private_group_belong_cloud">
+              <t-select v-model="searchformData.private_group_belong_cloud" clearable :style="{ width: '180px' }" @change="handleSearch">
+                <t-option v-for="item in cloudOptions" :key="item.value" :value="item.value" :label="item.label" />
+              </t-select>
+            </t-form-item>
+            <t-form-item :label="t('page.private_info.private_group_name')" name="private_group_name">
+              <t-input v-model="searchformData.private_group_name" clearable :style="{ width: '180px' }" @enter="handleSearch" />
+            </t-form-item>
             <t-form-item>
-              <t-button theme="primary" :style="{ marginLeft: '8px' }" @click="getList('all')">
+              <t-button theme="primary" :style="{ marginLeft: '8px' }" @click="handleSearch">
                 {{ t('common.search') }}
               </t-button>
             </t-form-item>
@@ -29,6 +35,9 @@
           @page-change="rehandlePageChange"
           @select-change="rehandleSelectChange"
         >
+          <template #private_group_belong_cloud="{ row }">
+            <span>{{ formatCloudName(row.private_group_belong_cloud) }}</span>
+          </template>
           <template #op="slotProps">
             <a class="t-button-link" @click="handleClickEdit(slotProps)">{{ t('common.edit') }}</a>
             <a class="t-button-link" @click="handleClickDelete(slotProps)">{{ t('common.delete') }}</a>
@@ -37,34 +46,30 @@
       </div>
     </t-card>
 
-    <t-dialog v-model:visible="addFormVisible" :header="t('common.new')" :width="680" :footer="false">
-      <t-form ref="addForm" :data="formData" :rules="rules" :label-width="100" @submit="onSubmit">
-        <t-form-item :label="t('page.private_info.private_key')" name="private_key">
-          <t-input v-model="formData.private_key" :style="{ width: '480px' }"></t-input>
-        </t-form-item>
-        <t-form-item :label="t('page.private_info.private_value')" name="private_value">
-          <t-input v-model="formData.private_value" :style="{ width: '480px' }"></t-input>
-        </t-form-item>
-        <t-form-item :label="t('page.private_info.remarks')" name="remarks">
-          <t-input v-model="formData.remarks" :style="{ width: '480px' }"></t-input>
-        </t-form-item>
-        <t-form-item style="float: right">
-          <t-button variant="outline" @click="onClickCloseBtn">{{ t('common.close') }}</t-button>
-          <t-button theme="primary" type="submit">{{ t('common.confirm') }}</t-button>
-        </t-form-item>
-      </t-form>
-    </t-dialog>
-
     <t-dialog v-model:visible="editFormVisible" :header="t('common.edit')" :width="680" :footer="false">
-      <t-form ref="editForm" :data="formEditData" :rules="rules" :label-width="100" @submit="onSubmitEdit">
+      <t-form ref="editForm" :data="formEditData" :rules="rules" :label-width="120" @submit="onSubmitEdit">
+        <t-form-item :label="t('page.private_info.private_group_belong_cloud')" name="private_group_belong_cloud">
+          <t-input :value="formatCloudName(formEditData.private_group_belong_cloud)" :style="{ width: '100%' }" disabled />
+        </t-form-item>
+        <t-form-item :label="t('page.private_info.private_group_name')" name="private_group_name">
+          <t-input v-model="formEditData.private_group_name" :style="{ width: '100%' }" disabled />
+        </t-form-item>
         <t-form-item :label="t('page.private_info.private_key')" name="private_key">
-          <t-input v-model="formEditData.private_key" :style="{ width: '480px' }"></t-input>
+          <t-input v-model="formEditData.private_key" :style="{ width: '100%' }" disabled />
         </t-form-item>
         <t-form-item :label="t('page.private_info.private_value')" name="private_value">
-          <t-input v-model="formEditData.private_value" :style="{ width: '480px' }"></t-input>
+          <div style="width: 100%">
+            <t-input v-model="formEditData.private_value" :style="{ width: '100%' }" />
+            <div
+              v-if="getPrivateKeyTip(formEditData.private_key)"
+              style="color: var(--td-text-color-secondary); font-size: 12px; line-height: 1.5; margin-top: 6px; word-break: break-word"
+            >
+              {{ getPrivateKeyTip(formEditData.private_key) }}
+            </div>
+          </div>
         </t-form-item>
         <t-form-item :label="t('page.private_info.remarks')" name="remarks">
-          <t-input v-model="formEditData.remarks" :style="{ width: '480px' }"></t-input>
+          <t-input v-model="formEditData.remarks" :style="{ width: '100%' }" />
         </t-form-item>
         <t-form-item style="float: right">
           <t-button variant="outline" @click="onClickCloseEditBtn">{{ t('common.close') }}</t-button>
@@ -91,26 +96,24 @@ import { MessagePlugin } from 'tdesign-vue-next';
 import type { FormProps, PageInfo, TableProps } from 'tdesign-vue-next';
 
 import {
-  wafPrivateInfoAddApi,
   wafPrivateInfoDelApi,
   wafPrivateInfoDetailApi,
   wafPrivateInfoEditApi,
   wafPrivateInfoListApi,
 } from '@/apis/private_info';
-import { getOnlineUrl } from '@/utils/usuallytool';
 
-const { t } = useI18n();
+const { t, te } = useI18n();
 
 const INITIAL_DATA = {
+  private_group_belong_cloud: '',
+  private_group_name: '',
   private_key: '',
   private_value: '',
   remarks: '',
 };
 
-const addFormVisible = ref(false);
 const editFormVisible = ref(false);
 const confirmVisible = ref(false);
-const formData = ref<Record<string, any>>({ ...INITIAL_DATA });
 const formEditData = ref<Record<string, any>>({ ...INITIAL_DATA });
 
 const rules: FormProps['rules'] = {
@@ -120,16 +123,46 @@ const rules: FormProps['rules'] = {
 const dataLoading = ref(false);
 const data = ref<Record<string, any>[]>([]);
 const selectedRowKeys = ref<(string | number)[]>([]);
-const rowKey = 'code';
-const searchformData = reactive({});
+const rowKey = 'id';
+const searchformData = reactive({
+  private_group_belong_cloud: '',
+  private_group_name: '',
+});
 const deleteIdx = ref(-1);
 
+const cloudOptions = computed(() => [
+  { label: t('page.sslorder.sslorder_apply_dns_type.aliyun'), value: 'alidns' },
+  { label: t('page.sslorder.sslorder_apply_dns_type.huaweicloud'), value: 'huaweicloud' },
+  { label: t('page.sslorder.sslorder_apply_dns_type.tencentcloud'), value: 'tencentcloud' },
+  { label: t('page.sslorder.sslorder_apply_dns_type.cloudflare'), value: 'cloudflare' },
+  { label: t('page.sslorder.sslorder_apply_dns_type.baiducloud'), value: 'baiducloud' },
+]);
+
 const columns = computed<TableProps['columns']>(() => [
-  { title: t('page.private_info.private_key'), width: 200, ellipsis: true, colKey: 'private_key' },
-  { title: t('page.private_info.private_value'), width: 200, ellipsis: true, colKey: 'private_value' },
+  { title: t('page.private_info.private_group_belong_cloud'), width: 160, ellipsis: true, colKey: 'private_group_belong_cloud' },
+  { title: t('page.private_info.private_group_name'), width: 160, ellipsis: true, colKey: 'private_group_name' },
+  { title: t('page.private_info.private_key'), width: 240, ellipsis: true, colKey: 'private_key' },
+  { title: t('page.private_info.private_value'), width: 160, ellipsis: true, colKey: 'private_value' },
   { title: t('page.private_info.remarks'), width: 200, ellipsis: true, colKey: 'remarks' },
   { align: 'left', fixed: 'right', width: 200, colKey: 'op', title: t('common.op') },
 ]);
+
+function formatCloudName(cloud: string) {
+  const matched = cloudOptions.value.find((item) => item.value === cloud);
+  return matched ? matched.label : cloud || '-';
+}
+
+function getPrivateKeyTip(keyName: string) {
+  if (!keyName) {
+    return '';
+  }
+  const tipKey = `page.private_info.key_tips.${keyName}`;
+  return te(tipKey) ? t(tipKey) : '';
+}
+
+function handleSearch() {
+  getList('all');
+}
 
 const pagination = reactive({
   total: 0,
@@ -191,32 +224,6 @@ function handleClickEdit(e: { row: Record<string, any> }) {
   getDetail(id);
 }
 
-function handleAdd() {
-  addFormVisible.value = true;
-  formData.value = { ...INITIAL_DATA };
-}
-
-const onSubmit: FormProps['onSubmit'] = ({ firstError }) => {
-  if (!firstError) {
-    wafPrivateInfoAddApi({ ...formData.value })
-      .then((res) => {
-        if (res.code === 0) {
-          MessagePlugin.success(res.msg);
-          addFormVisible.value = false;
-          pagination.current = 1;
-          getList('');
-        } else {
-          MessagePlugin.warning(res.msg);
-        }
-      })
-      .catch((e: Error) => {
-        console.log(e);
-      });
-  } else {
-    MessagePlugin.warning(firstError);
-  }
-};
-
 const onSubmitEdit: FormProps['onSubmit'] = ({ firstError }) => {
   if (!firstError) {
     wafPrivateInfoEditApi({ ...formEditData.value })
@@ -236,11 +243,6 @@ const onSubmitEdit: FormProps['onSubmit'] = ({ firstError }) => {
     MessagePlugin.warning(firstError);
   }
 };
-
-function onClickCloseBtn() {
-  addFormVisible.value = false;
-  formData.value = { ...INITIAL_DATA };
-}
 
 function onClickCloseEditBtn() {
   editFormVisible.value = false;
