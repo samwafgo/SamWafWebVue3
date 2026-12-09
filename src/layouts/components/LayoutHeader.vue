@@ -79,7 +79,7 @@
           v-if="!selfUpdateAllowed"
           theme="primary"
           underline
-          href="https://doc.samwaf.com/quickstart/Update.html"
+          :href="updateDocUrl"
           target="_blank"
           rel="noopener noreferrer"
           >{{ t('topNav.update.container_doc_link') }}</t-link
@@ -123,10 +123,10 @@ docker compose up -d</pre
         <div>
           <strong>{{ t('topNav.update.desc_label') }}</strong>
           <!-- eslint-disable-next-line vue/no-v-html -->
-          <div v-html="compiledMarkdown"></div>
+          <div class="release-notes-md" v-html="compiledMarkdown"></div>
         </div>
-        <div>
-          <t-link theme="primary" underline href="https://doc.samwaf.com/quickstart/Update.html" target="_blank" rel="noopener noreferrer">{{
+        <div style="margin-top: 8px">
+          <t-link theme="primary" underline :href="updateDocUrl" target="_blank" rel="noopener noreferrer">{{
             t('topNav.update.more_label')
           }}</t-link>
         </div>
@@ -197,8 +197,7 @@ import {
   UserCircleIcon,
   ViewListIcon,
 } from 'tdesign-icons-vue-next';
-import { marked } from 'marked';
-import DOMPurify from 'dompurify';
+import { getUpdateDocUrl, renderReleaseNotesHtml } from '@/utils/releaseNotes';
 
 import { useUserStore } from '@/store/modules/user';
 import { useSettingStore } from '@/store/modules/setting';
@@ -263,7 +262,9 @@ const showChangePwd = ref(false);
 /** 升级进度面板（弹窗 + 悬浮球） */
 const updateProgressRef = ref<InstanceType<typeof UpdateProgress> | null>(null);
 
-const compiledMarkdown = computed(() => DOMPurify.sanitize(marked.parse(updateDesc.value || '') as string));
+const currentLang = computed(() => String(locale.value || localStorage.getItem('lang') || 'zh_CN'));
+const compiledMarkdown = computed(() => renderReleaseNotesHtml(updateDesc.value, currentLang.value));
+const updateDocUrl = computed(() => getUpdateDocUrl(currentLang.value));
 
 onMounted(() => {
   // 首次提示，每隔24小时进行弹窗，其余实际不弹窗

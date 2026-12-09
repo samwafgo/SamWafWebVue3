@@ -1,9 +1,24 @@
 <template>
   <router-view />
+  <!-- 升级完成重启后提示（按当前语言渲染富文本更新说明） -->
+  <t-dialog
+    v-model:visible="showUpgradeResultDialog"
+    width="620px"
+    :header="t('topNav.update.upgrade_success_title')"
+    :confirm-btn="t('topNav.update.confirm_and_reload')"
+    :cancel-btn="null"
+    @confirm="confirmUpgradeReload"
+  >
+    <div v-if="upgradeResultVersion" class="upgrade-result-version">
+      {{ t('topNav.update.upgrade_success_version', { version: upgradeResultVersion }) }}
+    </div>
+    <!-- eslint-disable-next-line vue/no-v-html -->
+    <div v-if="upgradeResultHtml" class="release-notes-md" v-html="upgradeResultHtml"></div>
+  </t-dialog>
 </template>
 
 <script setup lang="ts">
-import { onMounted } from 'vue';
+import { computed, onMounted, ref } from 'vue';
 import { DialogPlugin, MessagePlugin } from 'tdesign-vue-next';
 import { useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
@@ -16,13 +31,26 @@ import { useStatsStore } from '@/store/modules/stats';
 import { useNotificationStore } from '@/store/modules/notification';
 import { useSettingStore } from '@/store/modules/setting';
 import { GetSystemParamsApi } from '@/apis/sysinfo';
+import { parseUpgradeResultMessage, renderReleaseNotesHtml } from '@/utils/releaseNotes';
 
 const env = import.meta.env.MODE || 'development';
 
 const statsStore = useStatsStore();
 const notificationStore = useNotificationStore();
 const router = useRouter();
-const { t } = useI18n();
+const { t, locale } = useI18n();
+
+const showUpgradeResultDialog = ref(false);
+const upgradeResultVersion = ref('');
+const upgradeResultRawNotes = ref('');
+const upgradeResultHtml = computed(() =>
+  renderReleaseNotesHtml(upgradeResultRawNotes.value, String(locale.value || localStorage.getItem('lang') || 'zh_CN')),
+);
+
+function confirmUpgradeReload() {
+  showUpgradeResultDialog.value = false;
+  window.location.reload();
+}
 
 function openLogExportTask(taskId: string) {
   const id = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(taskId) ? taskId : '';
@@ -191,15 +219,10 @@ function wsOnMessage(e: MessageEvent, gen: number) {
         reloadDialog.hide();
         reloadDialog = null;
       }
-      reloadDialog = DialogPlugin({
-        header: wsData.msg_data.message_type,
-        body: wsData.msg_data.message_data,
-        confirmBtn: '确认并刷新',
-        onConfirm: () => {
-          window.location.reload();
-          reloadDialog?.hide();
-        },
-      });
+      const parsed = parseUpgradeResultMessage(wsData.msg_data);
+      upgradeResultVersion.value = parsed.version;
+      upgradeResultRawNotes.value = parsed.releaseNotes;
+      showUpgradeResultDialog.value = true;
       return;
     }
     if (wsData.msg_cmd_type === 'LOG_EXPORT_READY') {
@@ -269,3 +292,58 @@ onMounted(() => {
   }
 });
 </script>
+
+<style>
+.upgrade-result-version {
+  font-weight: 600;
+  margin-bottom: 10px;
+  color: var(--td-text-color-primary);
+}
+.release-notes-md {
+  margin-top: 8px;
+  max-height: min(360px, 45vh);
+  overflow-y: auto;
+  padding: 10px 14px;
+  background: var(--td-bg-color-secondarycontainer);
+  border: 1px solid var(--td-component-border);
+  border-radius: 6px;
+  font-size: 13px;
+  line-height: 1.65;
+  color: var(--td-text-color-primary);
+  word-break: break-word;
+}
+.release-notes-md h3,
+.release-notes-md h4 {
+  margin: 10px 0 6px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.release-notes-md h3:first-child,
+.release-notes-md h4:first-child {
+  margin-top: 0;
+}
+.release-notes-md p {
+  margin: 6px 0;
+}
+.release-notes-md ul,
+.release-notes-md ol {
+  margin: 6px 0;
+  padding-left: 20px;
+}
+.release-notes-md li {
+  margin: 3px 0;
+}
+.release-notes-md blockquote {
+  margin: 6px 0;
+  padding: 6px 10px;
+  border-left: 3px solid var(--td-brand-color);
+  background: var(--td-bg-color-container);
+  color: var(--td-text-color-secondary);
+}
+.release-notes-md code {
+  padding: 1px 4px;
+  border-radius: 3px;
+  background: var(--td-bg-color-component);
+  font-size: 12px;
+}
+</style>
