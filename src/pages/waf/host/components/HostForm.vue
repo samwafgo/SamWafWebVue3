@@ -287,6 +287,15 @@
               <h4 class="hf-sect-title">
                 {{ t('page.host.sect.backend') }}
                 <small>{{ t('page.host.sect.backend_desc') }}</small>
+                <span v-if="isBackendHttps" class="hf-sect-extra hf-backend-tls-links">
+                  <t-link theme="primary" size="small" hover="color" @click="jumpToBackendTlsSection('sni')">
+                    {{ t('page.host.upstream_sni.shortcut_sni', { val: upstreamSniSummary }) }}
+                  </t-link>
+                  <span class="hf-backend-tls-sep">·</span>
+                  <t-link theme="primary" size="small" hover="color" @click="jumpToBackendTlsSection('verify')">
+                    {{ t('page.host.upstream_sni.shortcut_skip_verify', { val: formData.insecure_skip_verify == '1' ? t('common.on') : t('common.off') }) }}
+                  </t-link>
+                </span>
               </h4>
               <t-form-item :label="t('page.host.loadbalance.label_loadbalance_is_enable')" name="is_enable_load_balance" :label-width="baseLabelWidth">
                 <t-radio-group v-model="formData.is_enable_load_balance">
@@ -632,7 +641,38 @@
                 />
               </t-tooltip>
             </t-form-item>
-            <t-form-item :label="t('page.host.insecure_skip_verify')" name="insecure_skip_verify" data-diagnostic-section="tls">
+            <t-form-item :label="t('page.host.upstream_sni.label')" name="upstream_sni" data-diagnostic-section="tls" data-tls-anchor="sni">
+              <div style="width: 100%">
+                <t-radio-group v-model="transportConfigData.sni_mode">
+                  <t-radio value="auto">{{ t('page.host.upstream_sni.mode_auto') }}</t-radio>
+                  <t-radio value="passthrough">{{ t('page.host.upstream_sni.mode_passthrough') }}</t-radio>
+                  <t-radio value="site_host" :disabled="!isSiteHostValidForSNI">{{ t('page.host.upstream_sni.mode_site_host') }}</t-radio>
+                  <t-radio value="custom">{{ t('page.host.upstream_sni.mode_custom') }}</t-radio>
+                </t-radio-group>
+                <div v-if="transportConfigData.sni_mode === 'custom'" style="margin-top: 8px">
+                  <t-input
+                    v-model="transportConfigData.sni_host"
+                    :style="{ width: '360px' }"
+                    :placeholder="t('page.host.upstream_sni.custom_placeholder')"
+                    clearable
+                  />
+                </div>
+                <div
+                  v-if="!isSiteHostValidForSNI && transportConfigData.sni_mode === 'site_host'"
+                  style="color: var(--td-error-color); margin-top: 4px; font-size: 12px"
+                >
+                  {{ t('page.host.upstream_sni.site_host_disabled_tip') }}
+                </div>
+                <div v-if="isBackendHttpOnly" style="color: var(--td-text-color-secondary); margin-top: 4px; font-size: 12px">
+                  {{ t('page.host.upstream_sni.http_note') }}
+                </div>
+              </div>
+              <template #help>
+                <div>{{ t('page.host.upstream_sni.help_desc') }}</div>
+                <div>{{ t('page.host.upstream_sni.help_diff') }}</div>
+              </template>
+            </t-form-item>
+            <t-form-item :label="t('page.host.insecure_skip_verify')" name="insecure_skip_verify" data-diagnostic-section="tls" data-tls-anchor="verify">
               <t-tooltip :content="t('page.host.insecure_skip_verify_tips')" placement="top" :overlay-style="{ width: '200px' }" show-arrow>
                 <t-radio-group v-model="formData.insecure_skip_verify">
                   <t-radio value="0">{{ t('common.off') }}</t-radio>
@@ -814,7 +854,7 @@
               <internet-icon style="margin-right: 4px; color: #0052d9" />
               {{ t('page.host.tab_transport') }}
             </template>
-            <transport-config :transport-config="transportConfigData" @update="(val: any) => (transportConfigData = val)" />
+            <transport-config :transport-config="transportConfigData" @update="onTransportConfigUpdate" />
           </t-tab-panel>
           <t-tab-panel :value="12">
             <template #label>
@@ -1411,6 +1451,48 @@ const healthTestGeneration = ref(0);
 const healthTestController = ref<AbortController | null>(null);
 const healthTestSnapshot = ref('');
 
+function isValidSNIHostname(raw: unknown): boolean {
+  const s = String(raw || '').trim().replace(/\.$/, '').toLowerCase();
+  if (!s || s.length > 253) return false;
+  if (/[:/\\*? \t\r\n[\]]/.test(s)) return false;
+  if (/^\d{1,3}(\.\d{1,3}){3}$/.test(s)) return false;
+  return /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$/.test(s);
+}
+
+const isSiteHostValidForSNI = computed(() => isValidSNIHostname(formData.value.host));
+const isBackendHttpOnly = computed(() => String(formData.value.remote_host || '').trim().toLowerCase().startsWith('http://'));
+const isBackendHttps = computed(() => String(formData.value.remote_host || '').trim().toLowerCase().startsWith('https://'));
+const upstreamSniSummary = computed(() => {
+  const mode = String(transportConfigData.value.sni_mode || 'auto').trim().toLowerCase();
+  if (mode === 'passthrough') return t('page.host.upstream_sni.mode_passthrough');
+  if (mode === 'site_host') return t('page.host.upstream_sni.mode_site_host');
+  if (mode === 'custom') {
+    return transportConfigData.value.sni_host ? transportConfigData.value.sni_host : t('page.host.upstream_sni.mode_custom');
+  }
+  return t('page.host.upstream_sni.mode_auto_short');
+});
+
+function onTransportConfigUpdate(val: Record<string, any>) {
+  transportConfigData.value = {
+    ...transportConfigData.value,
+    ...val,
+    sni_mode: transportConfigData.value.sni_mode || INITIAL_TRANSPORT.sni_mode,
+    sni_host: transportConfigData.value.sni_host || '',
+  };
+}
+
+function jumpToBackendTlsSection(anchor?: string) {
+  activeTab.value = 4;
+  nextTick(() => {
+    setTimeout(() => {
+      if (!rootRef.value) return;
+      const selector = anchor ? `[data-tls-anchor="${anchor}"]` : '[data-diagnostic-section="tls"]';
+      const target = rootRef.value.querySelector(selector) || rootRef.value.querySelector('[data-diagnostic-section="tls"]');
+      if (target) target.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    }, 80);
+  });
+}
+
 // 触发测试时的表单快照：健康配置 + 回源七字段任一变化即视为结果过期
 const healthTestConfigKey = computed(() => {
   const { code, host, remote_host, remote_ip, remote_port, is_enable_load_balance, is_trans_back_domain } = formData.value;
@@ -1898,6 +1980,8 @@ watch(
         tc.idle_conn_timeout = getOrDefault(tc, 'idle_conn_timeout', INITIAL_TRANSPORT.idle_conn_timeout);
         tc.tls_handshake_timeout = getOrDefault(tc, 'tls_handshake_timeout', INITIAL_TRANSPORT.tls_handshake_timeout);
         tc.expect_continue_timeout = getOrDefault(tc, 'expect_continue_timeout', INITIAL_TRANSPORT.expect_continue_timeout);
+        tc.sni_mode = tc.sni_mode || INITIAL_TRANSPORT.sni_mode;
+        tc.sni_host = tc.sni_host || INITIAL_TRANSPORT.sni_host;
         transportConfigData.value = tc;
       } catch (e) {
         console.error('解析transport_json失败', e);
@@ -2577,6 +2661,16 @@ const onSubmit: FormProps['onSubmit'] = ({ validateResult, firstError }) => {
     });
 
     // 处理transport配置
+    const sniMode = String(transportConfigData.value.sni_mode || INITIAL_TRANSPORT.sni_mode).trim().toLowerCase();
+    const sniHost = String(transportConfigData.value.sni_host || '').trim().toLowerCase();
+    if (sniMode === 'site_host' && !isValidSNIHostname(postdata.host)) {
+      MessagePlugin.warning(t('page.host.upstream_sni.err_site_host_invalid'));
+      return;
+    }
+    if (sniMode === 'custom' && !isValidSNIHostname(sniHost)) {
+      MessagePlugin.warning(t('page.host.upstream_sni.err_custom_invalid'));
+      return;
+    }
     postdata.transport_json = JSON.stringify({
       max_idle_conns: parseInt(transportConfigData.value.max_idle_conns || INITIAL_TRANSPORT.max_idle_conns),
       max_idle_conns_per_host: parseInt(transportConfigData.value.max_idle_conns_per_host || INITIAL_TRANSPORT.max_idle_conns_per_host),
@@ -2584,6 +2678,8 @@ const onSubmit: FormProps['onSubmit'] = ({ validateResult, firstError }) => {
       tls_handshake_timeout: parseInt(transportConfigData.value.tls_handshake_timeout || INITIAL_TRANSPORT.tls_handshake_timeout),
       expect_continue_timeout: parseInt(transportConfigData.value.expect_continue_timeout || INITIAL_TRANSPORT.expect_continue_timeout),
       max_conns_per_host: parseInt(transportConfigData.value.max_conns_per_host || INITIAL_TRANSPORT.max_conns_per_host),
+      sni_mode: sniMode,
+      sni_host: sniMode === 'custom' ? sniHost : '',
     });
 
     // 自定义头信息配置
@@ -2868,6 +2964,15 @@ watch(
 .hf-sect-title .hf-sect-extra {
   margin-left: auto;
   font-weight: 400;
+}
+.hf-backend-tls-links {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+}
+.hf-backend-tls-sep {
+  color: var(--td-text-color-placeholder);
 }
 /* 后端IP + 后端端口 并排：两者仍是各自独立的 form-item，校验红字才能各归各位 */
 .hf-inline-pair {
