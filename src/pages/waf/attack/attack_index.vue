@@ -263,11 +263,11 @@
       v-model:visible="attackIpVisible"
       :header="t('page.attack_log.attack_ip_visit_detail_list_header')"
       width="100%"
-      :confirm-on-enter="true"
+      :confirm-on-enter="false"
       :on-confirm="() => resetChildState()"
       :on-close="() => resetChildState()"
     >
-      <web-log-list ref="childLog" :attack_ip="trans_to_parent_ip"></web-log-list>
+      <web-log-list v-if="attackIpVisible" ref="childLog" :attack_ip="trans_to_parent_ip"></web-log-list>
     </t-dialog>
 
     <!-- 加入观察名单 -->
@@ -702,8 +702,8 @@ function rehandleSelectChange(val: (string | number)[]) {
 
 function handleClickDetail(e: { row: Record<string, any> }) {
   const { ip } = e.row;
-  attackIpVisible.value = true;
   trans_to_parent_ip.value = ip;
+  attackIpVisible.value = true;
 }
 
 // 观察名单：加入/续期（已存在则到期时间取更晚者）
@@ -802,6 +802,7 @@ function onSortChange(sorter: any) {
 
 function resetChildState() {
   attackIpVisible.value = false;
+  trans_to_parent_ip.value = '';
   childLog.value?.resetState();
 }
 

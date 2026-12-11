@@ -146,7 +146,7 @@
 
     <t-card class="list-card-container">
       <t-row justify="space-between">
-        <t-form ref="searchForm" :data="searchformData" :label-width="150" colon layout="inline" :style="{ marginBottom: '8px' }">
+        <t-form ref="searchForm" :data="searchformData" :label-width="150" colon layout="inline" :style="{ marginBottom: '8px' }" @reset="onFormReset">
           <t-form-item :label="t('page.visit_log.website')" name="website">
             <t-select v-model="searchformData.host_code" clearable filterable :style="{ width: '150px' }">
               <t-option v-for="(item, index) in host_dic" :key="index" :value="index" :label="item">
@@ -1174,40 +1174,49 @@ onMounted(() => {
   // 加载日志配置
   loadLogConfig();
 
-  // 作为弹窗子组件内嵌时（风险日志 / IP失败页），route 是宿主页面的路由，不参与列配置同步与 query 预设
-  const isOwnRoute = route.name === 'WafvisitLog';
+  // 作为弹窗子组件内嵌时（风险日志 / IP失败页），route 是宿主页面的路由，不参与列配置同步、query 预设与 store 缓存恢复
+  const isEmbedded = props.attack_ip !== '' || route.name !== 'WafvisitLog';
+  const isOwnRoute = !isEmbedded;
   if (isOwnRoute) {
     // 服务端为准，异步覆盖本地缓存结果
     loadColumnConfigFromServer();
   }
 
-  const routeFilter = isOwnRoute ? collectRouteFilterQuery() : {};
-  if (Object.keys(routeFilter).length > 0) {
-    // 【issue #893 问题2】外部页面（首页卡片 / IP排行）带着筛选条件跳进来时必须以 query 为准：
-    // 跳过 store 里上次离开时的搜索条件恢复，否则 searchformData 会被整体覆盖，
-    // 预设筛选丢失（表现为"刷新一次才生效"）
-    applyRouteFilterQuery(routeFilter);
-    // 换了筛选条件，停在第 N 页没有意义；只沿用用户的每页条数偏好
-    pagination.current = 1;
-    if (attackLogStore.msgData && attackLogStore.msgData.pagesize) {
-      pagination.pageSize = attackLogStore.msgData.pagesize;
+  if (props.attack_ip !== '') {
+    // 懒挂载弹窗（v-if）首次打开时 attack_ip 已有值，watch 不会触发；此处直接按目标 IP 初始化条件
+    applyAttackIpSearchState();
+  } else if (isOwnRoute) {
+    const routeFilter = collectRouteFilterQuery();
+    if (Object.keys(routeFilter).length > 0) {
+      // 【issue #893 问题2】外部页面（首页卡片 / IP排行）带着筛选条件跳进来时必须以 query 为准：
+      // 跳过 store 里上次离开时的搜索条件恢复，否则 searchformData 会被整体覆盖，
+      // 预设筛选丢失（表现为"刷新一次才生效"）
+      applyRouteFilterQuery(routeFilter);
+      // 换了筛选条件，停在第 N 页没有意义；只沿用用户的每页条数偏好
+      pagination.current = 1;
+      if (attackLogStore.msgData && attackLogStore.msgData.pagesize) {
+        pagination.pageSize = attackLogStore.msgData.pagesize;
+      }
+    } else if (attackLogStore.msgData) {
+      // 判断 store 中是否有保存的搜索参数
+      const { msgData } = attackLogStore;
+      pagination.current = msgData.currentpage;
+      pagination.pageSize = msgData.pagesize;
+      // 用当前默认对象打底：历史缓存可能缺字段，避免 v-model 绑到 undefined
+      searchformData.value = { ...searchformData.value, ...msgData.searchData };
+      dateControl.range1 = [
+        ConvertUnixToDate(parseInt(msgData.searchData.unix_add_time_begin, 10)),
+        ConvertUnixToDate(parseInt(msgData.searchData.unix_add_time_end, 10)),
+      ];
     }
-  } else if (attackLogStore.msgData) {
-    // 判断 store 中是否有保存的搜索参数
-    const { msgData } = attackLogStore;
-    pagination.current = msgData.currentpage;
-    pagination.pageSize = msgData.pagesize;
-    // 用当前默认对象打底：历史缓存可能缺字段，避免 v-model 绑到 undefined
-    searchformData.value = { ...searchformData.value, ...msgData.searchData };
-    dateControl.range1 = [
-      ConvertUnixToDate(parseInt(msgData.searchData.unix_add_time_begin, 10)),
-      ConvertUnixToDate(parseInt(msgData.searchData.unix_add_time_end, 10)),
-    ];
   }
 
   loadShareDbList();
   loadHostList().then(() => {
-    getList('');
+    // 独立路由页或已指定 attack_ip 时才首查；预挂载但未指定 IP 的弹窗不发无条件全量请求
+    if (isOwnRoute || props.attack_ip !== '') {
+      getList('');
+    }
   });
 });
 
@@ -1496,16 +1505,31 @@ function applyRouteFilterQuery(picked: Record<string, string>) {
   applyRouteDateQuery(picked);
 }
 
+function applyAttackIpSearchState() {
+  if (props.attack_ip === '') return;
+  searchformData.value.src_ip = props.attack_ip;
+  // 风险详情默认落在安全事件视图（命中明细）；旁边的「全部行为」页签是该 IP 的访问日志视图
+  searchformData.value.view_type = 'event';
+  quickRange.value = '0';
+  dateControl.range1 = ['2022-01-01 00:00:00', `${NowDate} 23:59:59`];
+  searchformData.value.unix_add_time_begin = ConvertStringToUnix(dateControl.range1[0]).toString();
+  searchformData.value.unix_add_time_end = ConvertStringToUnix(dateControl.range1[1]).toString();
+  pagination.current = 1;
+}
+
 function updateSearchFormAttackPage() {
   if (props.attack_ip !== '') {
-    searchformData.value.src_ip = props.attack_ip;
-    // 风险详情默认落在安全事件视图（命中明细）；旁边的「全部行为」页签是该 IP 的访问日志视图
-    searchformData.value.view_type = 'event';
-    dateControl.range1 = ['2022-01-01 00:00:00', `${NowDate} 23:59:59`];
-    searchformData.value.unix_add_time_begin = ConvertStringToUnix(dateControl.range1[0]).toString();
-    searchformData.value.unix_add_time_end = ConvertStringToUnix(dateControl.range1[1]).toString();
-    pagination.current = 1;
+    applyAttackIpSearchState();
     getList('');
+  }
+}
+
+function onFormReset() {
+  if (props.attack_ip !== '') {
+    // 内嵌 IP 详情弹窗中点「重置」时保留当前目标 IP 与默认全时间安全事件视图
+    nextTick(() => {
+      applyAttackIpSearchState();
+    });
   }
 }
 
@@ -1714,6 +1738,8 @@ function getFilteredSearchData() {
   return filteredData;
 }
 
+let listRequestSeq = 0;
+
 function getList(keyword?: string) {
   if (keyword !== undefined && keyword === 'all') {
     pagination.current = 1;
@@ -1735,9 +1761,11 @@ function getList(keyword?: string) {
     delete requestData.unix_add_time_end;
   }
 
+  const reqSeq = ++listRequestSeq;
   dataLoading.value = true;
   attacklogVisitListApi(requestData)
     .then((res) => {
+      if (reqSeq !== listRequestSeq) return;
       if (res.code === 0) {
         data.value = res.data.list ?? [];
         // 这次查了哪些分区 / 识别码在哪找到的：自动模式下用户没选分区，界面要能解释
@@ -1758,9 +1786,11 @@ function getList(keyword?: string) {
       }
     })
     .catch((e: Error) => {
+      if (reqSeq !== listRequestSeq) return;
       console.log(e);
     })
     .finally(() => {
+      if (reqSeq !== listRequestSeq) return;
       dataLoading.value = false;
     });
 }
@@ -1885,6 +1915,8 @@ function onFilterChange(e: Record<string, any>) {
 }
 
 function resetState() {
+  listRequestSeq += 1;
+  data.value = [];
   searchForm.value?.reset();
   dateControl.range1 = [`${NowDate} 00:00:00`, `${NowDate} 23:59:59`];
   searchformData.value.unix_add_time_begin = ConvertStringToUnix(dateControl.range1[0]).toString();

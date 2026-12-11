@@ -77,7 +77,7 @@
       v-model:visible="visitDetailVisible"
       :header="t('page.attack_log.attack_ip_visit_detail_list_header')"
       width="100%"
-      :confirm-on-enter="true"
+      :confirm-on-enter="false"
       :on-confirm="resetChildState"
       :on-close="resetChildState"
     >
@@ -250,6 +250,7 @@ function handleClickDetail(e: { row: Record<string, any> }) {
 
 function resetChildState() {
   visitDetailVisible.value = false;
+  trans_to_parent_ip.value = '';
   const childLog = childLogRef.value as any;
   if (childLog && childLog.resetState) {
     childLog.resetState();
