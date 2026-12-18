@@ -2,6 +2,19 @@
 
 SamWaf 管理端前端（Vue3 重构版，基于 TDesign Vue Next）。
 
+> [!IMPORTANT]
+> **前端版本定位与同步说明 / Frontend Status & Sync Notice**
+>
+> - **中文**：
+>   1. **当前正式版资源（Vue 2）**：目前打包内置在 [SamWaf](https://github.com/samwafgo/SamWaf) 正式发行版资源中的前端是 [SamWafWeb](https://github.com/samwafgo/SamWafWeb)（Vue 2）。
+>   2. **备用版本（Vue 3）**：本项目（`SamWafWebVue3`）目前处于**备用状态**，为将来整体迁移并使用 Vue 3 最新特性而准备。
+>   3. **双端同步规范**：在修改 [SamWafWeb](https://github.com/samwafgo/SamWafWeb)（Vue 2）时，请**顺便将对应改动同步到本项目（Vue 3）**，保持双端功能一致；如果希望本项目的改动立即进入当前 SamWaf 正式发行版，也请同步至 [SamWafWeb](https://github.com/samwafgo/SamWafWeb)。
+>
+> - **English**:
+>   1. **Current Bundled UI (Vue 2)**: The frontend currently bundled inside official [SamWaf](https://github.com/samwafgo/SamWaf) releases is [SamWafWeb](https://github.com/samwafgo/SamWafWeb) (Vue 2).
+>   2. **Standby Version (Vue 3)**: This repository (`SamWafWebVue3`) is currently on **standby**, prepared for a future full migration to Vue 3 and its latest features.
+>   3. **Sync Guideline**: When making changes to [SamWafWeb](https://github.com/samwafgo/SamWafWeb) (Vue 2), please **also port the corresponding changes to this repository (Vue 3)** to keep both frontends aligned. Likewise, if you want changes made here to appear immediately in current SamWaf releases, please mirror them to [SamWafWeb](https://github.com/samwafgo/SamWafWeb).
+
 ## QuickStart
 
 1.
