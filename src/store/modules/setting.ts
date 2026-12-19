@@ -1,7 +1,9 @@
 import { defineStore } from 'pinia';
 import { COLOR_TOKEN } from '@/config/color';
 
-/** 移动端断点（px），与 TDesign 响应式栅格 md 一致 */
+/**
+ * 移动端断点（px）：窄于 768px 用抽屉菜单代替固定侧栏。
+ */
 export const MOBILE_BREAKPOINT = 768;
 
 /** 与老项目一致的本地持久化键 */

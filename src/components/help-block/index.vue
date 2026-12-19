@@ -145,7 +145,10 @@ const resolvedMode = computed(() => {
 
 const detailProps = computed(() => ({ detail: props.detail, items: props.items, note: props.note }));
 
-const isEn = computed(() => String(locale.value || '').toLowerCase().indexOf('en') === 0);
+const isEn = computed(() => {
+  const v = String(locale.value || '').toLowerCase();
+  return v.indexOf('en') === 0 || v.indexOf('ru') === 0;
+});
 
 // 相对路径 → 带语言的完整文档地址。base 只有 usuallytool 一处，换域名改那里就行
 function buildDocUrl(path: string): string {
@@ -333,6 +336,25 @@ onBeforeUnmount(() => {
   color: var(--td-brand-color);
   text-decoration: none;
   white-space: nowrap;
+}
+
+@media (max-width: 767px) {
+  .hb-row {
+    flex-wrap: wrap;
+  }
+
+  .hb-txt,
+  .hb-txt.is-clamp {
+    flex: 1 1 calc(100% - 28px);
+    white-space: normal;
+    overflow: visible;
+    overflow-wrap: anywhere;
+  }
+
+  .hb-doclink {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
 }
 
 .hb-doclink:hover {

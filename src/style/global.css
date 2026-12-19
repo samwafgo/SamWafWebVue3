@@ -127,3 +127,181 @@ a:active {
 .side-nav-menu.t-menu--dark .t-menu__item:not(.t-is-active):not(.t-is-opened):hover {
   background-color: var(--td-gray-color-12);
 }
+
+/* =====================================================
+ * Narrow-screen fallbacks (<=767px, aligned with MOBILE_BREAKPOINT = 768 in setting.ts)
+ * Only handles shared container overflow/wrapping; page-specific styles stay in page files.
+ * ===================================================== */
+
+/* Cyrillic typography: TDesign has no generic sans-serif fallback, so define an explicit stack for ru only */
+:root[lang="ru"] {
+  --td-font-family: "PingFang SC", "Microsoft YaHei", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --td-font-family-medium: "PingFang SC", "Microsoft YaHei", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+}
+
+html[lang="ru"] body {
+  margin: 0;
+  font-family: "PingFang SC", "Microsoft YaHei", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+}
+
+html[lang="ru"] .t-card__title,
+html[lang="ru"] .t-alert__message {
+  word-break: normal !important;
+  overflow-wrap: break-word;
+}
+
+/* Dialogs and drawers stay within the viewport */
+.t-dialog {
+  max-width: calc(100vw - 32px);
+}
+
+.t-drawer__content-wrapper {
+  max-width: 100vw;
+}
+
+@media (max-width: 767px) {
+  /* Cards stay within the page and can shrink */
+  .t-card {
+    max-width: 100%;
+  }
+
+  .list-card-container,
+  .list-card-container .t-card__body {
+    max-width: 100%;
+    min-width: 0;
+  }
+
+  /* Tables scroll horizontally inside their own container */
+  .t-table {
+    max-width: 100%;
+  }
+
+  .t-table__content {
+    max-width: 100%;
+    overflow-x: auto;
+  }
+
+  /* Left/right action areas don't lock their width */
+  .left-operation-container,
+  .right-operation-container {
+    max-width: 100%;
+    min-width: 0;
+  }
+
+  /* Inline search/filter forms stack vertically on narrow screens; controls stay inside the viewport */
+  .t-row > * {
+    min-width: 0;
+  }
+
+  .t-form-inline {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .t-form-inline .t-form__item {
+    flex: 1 1 100%;
+    flex-direction: column;
+    align-items: stretch;
+    width: 100%;
+    max-width: 100%;
+    margin-right: 0;
+    margin-bottom: 10px;
+  }
+
+  .t-form-inline .t-form__label {
+    width: auto !important;
+    padding: 0 0 4px;
+    text-align: left !important;
+  }
+
+  .t-form-inline .t-form__controls {
+    width: 100%;
+    min-width: 0;
+    margin-left: 0 !important;
+  }
+
+  .t-form-inline .t-form__controls-content {
+    width: 100%;
+  }
+
+  .t-form-inline .form-item-content,
+  .t-form-inline .t-input,
+  .t-form-inline .t-select,
+  .t-form-inline .t-date-range-picker,
+  .t-form-inline .t-range-input,
+  .t-form-inline .t-input__wrap {
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: 100%;
+  }
+
+  /* Regular (non-inline) forms: label above, control full width */
+  .t-form:not(.t-form-inline) .t-form__item {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .t-form:not(.t-form-inline) .t-form__label {
+    width: auto !important;
+    max-width: 100%;
+    flex: none;
+    margin-bottom: 4px;
+    padding-right: 0;
+    text-align: left !important;
+  }
+
+  .t-form:not(.t-form-inline) .t-form__controls {
+    width: 100%;
+    min-width: 0;
+    margin-left: 0 !important;
+  }
+
+  .t-form:not(.t-form-inline) .form-item-content,
+  .t-form:not(.t-form-inline) .t-input,
+  .t-form:not(.t-form-inline) .t-select,
+  .t-form:not(.t-form-inline) .t-textarea,
+  .t-form:not(.t-form-inline) .t-date-range-picker,
+  .t-form:not(.t-form-inline) .t-range-input,
+  .t-form:not(.t-form-inline) .t-input__wrap {
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: 100%;
+  }
+
+  /* Alert action links wrap to the next line instead of squeezing the message text */
+  .t-alert__message {
+    flex-wrap: wrap;
+    width: 100%;
+  }
+
+  .t-alert__description {
+    flex: 1 1 100%;
+    width: 100%;
+  }
+
+  .t-alert__operation {
+    flex: 1 1 100%;
+    width: 100%;
+    margin-left: 0 !important;
+    margin-top: 6px;
+    white-space: normal !important;
+  }
+
+  .t-alert__operation > span {
+    display: inline-block;
+    margin-right: 12px;
+  }
+
+  /* Grid columns can shrink */
+  .t-row {
+    min-width: 0;
+  }
+
+  .t-col {
+    min-width: 0;
+  }
+}

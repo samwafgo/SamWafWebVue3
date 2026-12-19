@@ -1,5 +1,13 @@
 <template>
   <div class="login-wrapper">
+    <div class="login-lang">
+      <t-dropdown :options="langOptions" trigger="click" @click="onLangChange">
+        <t-button variant="text" :aria-label="t('common.language')">
+          <template #icon><translate-icon /></template>
+          {{ currentLangLabel }}
+        </t-button>
+      </t-dropdown>
+    </div>
     <div class="login-container">
       <h1 class="login-title">{{ adminTitles.admin_title || t('login.login_sub_title') }}</h1>
       <!-- 登录失败的原因就摆在表单上方（视线必经之路），不再飘到右上角去。
@@ -70,11 +78,11 @@
 </template>
 
 <script setup lang="ts">
-import { reactive, ref } from 'vue';
+import { computed, reactive, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { MessagePlugin, type FormProps } from 'tdesign-vue-next';
-import { UserIcon, LockOnIcon, SecuredIcon, BrowseIcon, BrowseOffIcon } from 'tdesign-icons-vue-next';
+import { TranslateIcon, UserIcon, LockOnIcon, SecuredIcon, BrowseIcon, BrowseOffIcon } from 'tdesign-icons-vue-next';
 import { useUserStore } from '@/store/modules/user';
 import { CODE } from '@/utils/request';
 import { getSafeRedirectUrl } from '@/constants';
@@ -83,10 +91,25 @@ import { takeLogoutReason } from '@/utils/localnotice';
 import { adminTitles } from '@/utils/adminTitles';
 import ChangePasswordDialog from '@/pages/waf/account/components/ChangePasswordDialog.vue';
 
-const { t } = useI18n();
+const { t, locale } = useI18n();
 const route = useRoute();
 const router = useRouter();
 const userStore = useUserStore();
+
+const langOptions = [
+  { content: '简体中文', value: 'zh_CN' },
+  { content: 'English', value: 'en_US' },
+  { content: 'Русский', value: 'ru_RU' },
+];
+const currentLang = computed(() => String(locale.value || localStorage.getItem('lang') || 'zh_CN'));
+const currentLangLabel = computed(() => langOptions.find((item) => item.value === currentLang.value)?.content || '简体中文');
+
+function onLangChange(data: { value?: string | number }) {
+  const lang = String(data.value);
+  locale.value = lang;
+  localStorage.setItem('lang', lang);
+  window.location.reload();
+}
 
 const loading = ref(false);
 const showPsw = ref(false);
@@ -170,12 +193,25 @@ function handleJumpOnlineUrl() {
   background: var(--td-bg-color-page);
 }
 
+.login-lang {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+}
+
 .login-container {
   width: 400px;
+  max-width: calc(100vw - 32px);
   padding: 40px 32px;
   border-radius: var(--td-radius-large);
   background: var(--td-bg-color-container);
   box-shadow: var(--td-shadow-1);
+}
+
+@media (max-width: 480px) {
+  .login-container {
+    padding: 32px 20px;
+  }
 }
 
 .login-title {
@@ -191,6 +227,7 @@ function handleJumpOnlineUrl() {
   left: 0;
   right: 0;
   bottom: 24px;
+  padding: 0 16px;
   text-align: center;
   color: var(--td-text-color-placeholder);
   font-size: 12px;
