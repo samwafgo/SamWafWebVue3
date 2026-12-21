@@ -271,6 +271,10 @@ function wsOnMessage(e: MessageEvent, gen: number) {
       bus.emit('hostguard-ban', wsData.msg_data.message_attach);
       return;
     }
+    if (wsData.msg_cmd_type === 'LiveIncident') {
+      bus.emit('live-incident-update', wsData.msg_data.message_attach);
+      return;
+    }
     notificationStore.addMsgData(wsData.msg_data);
   } else if (wsData.msg_code === '-999') {
     // 保存当前访问的URL

@@ -35,13 +35,16 @@
     <!-- AI 助手抽屉 + 悬浮入口 -->
     <ai-assistant />
 
+    <!-- 全站右边缘常驻实时安全动态入口与抽屉 -->
+    <live-incident-dock />
+
     <!-- 页面配置抽屉 -->
     <setting-panel />
   </t-layout>
 </template>
 
 <script setup lang="ts">
-import { computed, h, onMounted, onUnmounted, watch } from 'vue';
+import { computed, defineAsyncComponent, h, onMounted, onUnmounted, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { NotifyPlugin, Button as TButton } from 'tdesign-vue-next';
@@ -53,6 +56,8 @@ import Breadcrumb from './components/Breadcrumb.vue';
 import AiAssistant from './components/AiAssistant.vue';
 import LayoutFooter from './components/Footer.vue';
 import SettingPanel from './setting.vue';
+
+const LiveIncidentDock = defineAsyncComponent(() => import('./components/LiveIncidentDock.vue'));
 
 const route = useRoute();
 const router = useRouter();
