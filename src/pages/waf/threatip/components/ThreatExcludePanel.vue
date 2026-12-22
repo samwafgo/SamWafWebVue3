@@ -9,10 +9,33 @@
       :footer="false"
       @closed="onClosed"
     >
-      <t-alert theme="info" size="small" :style="{ marginBottom: '12px' }">
+      <t-alert theme="info" size="small" :style="{ marginBottom: '10px' }">
         <template #message>
           <div>{{ t('page.threatip.exclude.intro') }}</div>
           <div class="tie-note">{{ t('page.threatip.exclude.intro_direction') }}</div>
+        </template>
+      </t-alert>
+
+      <!-- 主流搜索引擎官方 IP 段自动保护开关 -->
+      <t-alert :theme="botProtectEnabled ? 'success' : 'warning'" size="small" :style="{ marginBottom: '12px' }">
+        <template #message>
+          <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px;">
+            <div>
+              <strong>自动排除主流搜索引擎官方 IP 段：</strong>
+              <span v-if="botProtectEnabled">
+                已开启（当前保护 <b>{{ botProtectCIDRCount }}</b> 条官方网段，必应/谷歌/百度等正规爬虫不会被 USTC 等公共黑名单误杀）
+              </span>
+              <span v-else>
+                已关闭（公共威胁情报源可能误杀必应/谷歌等正规搜索引擎，建议开启）
+              </span>
+            </div>
+            <t-switch
+              :value="botProtectEnabled"
+              :loading="botProtectLoading"
+              size="small"
+              @change="(v: any) => onToggleBotProtect(Boolean(v))"
+            />
+          </div>
         </template>
       </t-alert>
 
@@ -161,6 +184,7 @@ import {
   wafThreatIPExcludeAuditApi,
   wafThreatIPExcludeBuiltinApi,
 } from '@/apis/threatip';
+import { wafBotPackListApi, wafBotPackThreatLinkApi } from '@/apis/bot_pack';
 
 const { t } = useI18n();
 const emit = defineEmits<{ (e: 'changed'): void }>();
@@ -289,7 +313,42 @@ function open(entry?: string, remarks?: string) {
   reload();
   loadAudit();
   loadBuiltin();
+  loadBotProtect();
   if (form.entry) onEntryChange();
+}
+
+const botProtectEnabled = ref(true);
+const botProtectCIDRCount = ref(0);
+const botProtectLoading = ref(false);
+
+function loadBotProtect() {
+  wafBotPackListApi().then((res: any) => {
+    if (res.code === 0 && res.data) {
+      botProtectEnabled.value = !!res.data.threat_exclude_verified_bots;
+      botProtectCIDRCount.value = res.data.active_official_cidr_count || 0;
+    }
+  });
+}
+
+function onToggleBotProtect(val: boolean) {
+  botProtectLoading.value = true;
+  wafBotPackThreatLinkApi({ enabled: val })
+    .then((res: any) => {
+      if (res.code === 0) {
+        botProtectEnabled.value = val;
+        if (res.data && typeof res.data.active_official_cidr_count === 'number') {
+          botProtectCIDRCount.value = res.data.active_official_cidr_count;
+        }
+        MessagePlugin.success(res.msg || '已更新搜索引擎保护配置');
+        loadBuiltin();
+        emit('changed');
+      } else {
+        MessagePlugin.error(res.msg || '操作失败');
+      }
+    })
+    .finally(() => {
+      botProtectLoading.value = false;
+    });
 }
 defineExpose({ open });
 

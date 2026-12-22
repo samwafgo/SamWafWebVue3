@@ -169,6 +169,12 @@ const wafRoutes: RouteRecordRaw[] = [
         meta: { title: 'menu.host.cdn_ip' },
       },
       {
+        path: 'wafBotPack',
+        name: 'WafBotPack',
+        component: () => import('@/pages/waf/botpack/index.vue'),
+        meta: { title: 'menu.host.bot_pack' },
+      },
+      {
         path: 'wafPathRulelist',
         name: 'WafPathRuleList',
         component: () => import('@/pages/waf/path_rule/index.vue'),
