@@ -564,6 +564,7 @@ const attrOptions = computed(() => [
   { label: t('page.rule.detail.inner_option_body'), value: 'BODY' },
   { label: t('page.rule.detail.inner_option_port'), value: 'PORT' },
   { label: t('page.rule.detail.inner_option_src_ip'), value: 'SRC_IP' },
+  { label: t('page.rule.detail.inner_option_country_code'), value: 'COUNTRY_CODE' },
   { label: t('page.rule.detail.inner_option_country'), value: 'COUNTRY' },
   { label: t('page.rule.detail.inner_option_province'), value: 'PROVINCE' },
   { label: t('page.rule.detail.inner_option_city'), value: 'CITY' },
