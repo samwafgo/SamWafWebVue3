@@ -3,7 +3,7 @@
     <t-card class="list-card-container">
       <t-row justify="space-between">
         <div class="left-operation-container">
-          <t-button @click="handleAddLdpUrl">{{ t('page.ldpurl.button_add_url') }}</t-button>
+          <t-button @click="handleAddLdpUrl">{{ t('page.ldpurl.new_privacy_url') }}</t-button>
           <t-button theme="danger" variant="outline" :disabled="selectedRowKeys.length === 0" @click="handleBatchDelete">
             {{ t('page.ldpurl.button_batch_delete') }}
           </t-button>

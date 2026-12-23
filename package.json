@@ -5,8 +5,10 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "prebuild": "npm run check:i18n",
     "build": "vue-tsc --noEmit && vite build",
     "sync:icons": "node build/sync-tdesign-icons.mjs",
+    "check:i18n": "node build/check-i18n.mjs",
     "preview": "vite preview"
   },
   "dependencies": {
