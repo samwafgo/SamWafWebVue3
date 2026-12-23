@@ -4,7 +4,10 @@
       <help-block :summary="t('page.owasp.alert_message')" doc="guide/Owasp" />
       <t-tabs v-model="activeTab" theme="card">
         <t-tab-panel value="rules" :label="t('page.owasp.tab_rules')">
-          <rules-tab v-if="activeTab === 'rules'" :init-keyword="rulesInitKeyword" @ready="rulesInitKeyword = ''" @go-tuning="onGoTuning" />
+          <rules-tab v-if="activeTab === 'rules'" :init-keyword="rulesInitKeyword" @ready="rulesInitKeyword = ''" @go-tuning="onGoTuning" @go-custom-ext="onGoCustomExt" />
+        </t-tab-panel>
+        <t-tab-panel value="custom_ext" :label="t('page.owasp.tab_custom_ext')">
+          <custom-ext-tab v-if="activeTab === 'custom_ext'" :init-file="customExtInitFile" />
         </t-tab-panel>
         <t-tab-panel value="tuning" :label="t('page.owasp.tab_tuning')">
           <tuning-tab v-if="activeTab === 'tuning'" />
@@ -35,6 +38,7 @@ import { useRoute } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 
 import RulesTab from './components/RulesTab.vue';
+import CustomExtTab from './components/CustomExtTab.vue';
 import TuningTab from './components/TuningTab.vue';
 import UpgradeTab from './components/UpgradeTab.vue';
 import SandboxTab from './components/SandboxTab.vue';
@@ -47,6 +51,7 @@ const route = useRoute();
 
 const activeTab = ref('rules');
 const rulesInitKeyword = ref('');
+const customExtInitFile = ref('');
 
 onMounted(() => {
   const tab = route.query.tab as string;
@@ -62,6 +67,11 @@ function onGoRule(ruleId: number) {
 
 function onGoTuning(_varName: string) {
   activeTab.value = 'tuning';
+}
+
+function onGoCustomExt(file: string) {
+  customExtInitFile.value = file || '';
+  activeTab.value = 'custom_ext';
 }
 </script>
 

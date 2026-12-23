@@ -118,14 +118,17 @@ function actionLabel(action: string): string {
     modified: t('page.owasp.changelog.action_modified'),
     reset: t('page.owasp.changelog.action_reset'),
     tuning: t('page.owasp.changelog.action_tuning'),
+    custom_saved: t('page.owasp.changelog.action_custom_saved'),
+    custom_toggled: t('page.owasp.changelog.action_custom_toggled'),
+    custom_deleted: t('page.owasp.changelog.action_custom_deleted'),
   };
   return map[action] || action;
 }
 
 function actionTheme(action: string) {
-  if (action === 'disabled') return 'danger';
-  if (action === 'enabled') return 'success';
-  if (action === 'modified') return 'warning';
+  if (action === 'disabled' || action === 'custom_deleted') return 'danger';
+  if (action === 'enabled' || action === 'custom_saved') return 'success';
+  if (action === 'modified' || action === 'custom_toggled') return 'warning';
   if (action === 'reset') return 'default';
   if (action === 'tuning') return 'primary';
   return 'default';

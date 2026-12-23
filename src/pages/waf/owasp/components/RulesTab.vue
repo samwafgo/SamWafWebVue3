@@ -25,6 +25,7 @@
           <t-option value="default" :label="t('page.owasp.rules.status_default')" />
           <t-option value="disabled" :label="t('page.owasp.rules.status_disabled')" />
           <t-option value="modified" :label="t('page.owasp.rules.status_modified')" />
+          <t-option value="custom" :label="t('page.owasp.rules.status_custom')" />
         </t-select>
       </t-form-item>
       <t-form-item>
@@ -62,7 +63,18 @@
         <span v-else style="margin-left: 4px; opacity: 0.7">0</span>
       </t-button>
       <t-button
-        v-if="searchForm.status === 'disabled' || searchForm.status === 'modified'"
+        :variant="searchForm.status === 'custom' ? 'base' : 'outline'"
+        theme="primary"
+        size="small"
+        style="margin-left: 8px"
+        @click="quickFilter(searchForm.status === 'custom' ? '' : 'custom')"
+      >
+        {{ t('page.owasp.rules.status_custom') }}
+        <t-badge v-if="customCount > 0" :count="customCount" size="small" style="margin-left: 4px" />
+        <span v-else style="margin-left: 4px; opacity: 0.7">0</span>
+      </t-button>
+      <t-button
+        v-if="searchForm.status === 'disabled' || searchForm.status === 'modified' || searchForm.status === 'custom'"
         variant="text"
         size="small"
         style="margin-left: 8px"
@@ -82,7 +94,8 @@
       @page-change="onPageChange"
     >
       <template #status="{ row }">
-        <t-tag v-if="row.disabled" theme="danger" variant="light">{{ t('page.owasp.rules.status_disabled') }}</t-tag>
+        <t-tag v-if="row.custom" theme="primary" variant="light">{{ t('page.owasp.rules.status_custom') }}</t-tag>
+        <t-tag v-else-if="row.disabled" theme="danger" variant="light">{{ t('page.owasp.rules.status_disabled') }}</t-tag>
         <t-tag v-else-if="row.modified" theme="warning" variant="light">{{ t('page.owasp.rules.status_modified') }}</t-tag>
         <t-tag v-else theme="success" variant="light">{{ t('page.owasp.rules.status_default') }}</t-tag>
       </template>
@@ -90,12 +103,17 @@
         <t-tag :theme="severityTheme(row.severity)" variant="light">{{ row.severity || '-' }}</t-tag>
       </template>
       <template #op="{ row }">
-        <a class="t-button-link" @click="onView(row)">{{ t('page.owasp.rules.view') }}</a>
-        <a class="t-button-link" @click="onToggle(row)">{{
-          row.disabled ? t('page.owasp.rules.enable') : t('page.owasp.rules.disable')
-        }}</a>
-        <a class="t-button-link" @click="onEdit(row)">{{ t('page.owasp.rules.override') }}</a>
-        <a v-if="row.modified || row.disabled" class="t-button-link" @click="onReset(row)">{{ t('page.owasp.rules.reset') }}</a>
+        <template v-if="row.custom">
+          <a class="t-button-link" @click="emit('go-custom-ext', row.file)">{{ t('page.owasp.rules.edit_custom_ext') }}</a>
+        </template>
+        <template v-else>
+          <a class="t-button-link" @click="onView(row)">{{ t('page.owasp.rules.view') }}</a>
+          <a class="t-button-link" @click="onToggle(row)">{{
+            row.disabled ? t('page.owasp.rules.enable') : t('page.owasp.rules.disable')
+          }}</a>
+          <a class="t-button-link" @click="onEdit(row)">{{ t('page.owasp.rules.override') }}</a>
+          <a v-if="row.modified || row.disabled" class="t-button-link" @click="onReset(row)">{{ t('page.owasp.rules.reset') }}</a>
+        </template>
       </template>
     </t-table>
 
@@ -269,6 +287,7 @@ const props = defineProps({
 const emit = defineEmits<{
   (e: 'ready'): void;
   (e: 'go-tuning', varName: string): void;
+  (e: 'go-custom-ext', file: string): void;
 }>();
 
 const { t } = useI18n();
@@ -278,6 +297,7 @@ const dataLoading = ref(false);
 const data = ref<Record<string, any>[]>([]);
 const disabledCount = ref(0);
 const modifiedCount = ref(0);
+const customCount = ref(0);
 const pagination = reactive({
   current: 1,
   pageSize: 20,
@@ -417,6 +437,7 @@ function getList() {
         if (!searchForm.status) {
           disabledCount.value = res.data.disabled_count || 0;
           modifiedCount.value = res.data.modified_count || 0;
+          customCount.value = res.data.custom_count || 0;
         }
       } else {
         MessagePlugin.warning(res.msg);
