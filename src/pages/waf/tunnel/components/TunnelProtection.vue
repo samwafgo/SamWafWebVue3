@@ -146,6 +146,9 @@
                   <label>{{ tr('unknown') }}
                     <t-select v-model="region.unknown" class="action-control" :options="actions" :disabled="!!busy" />
                   </label>
+                  <label>{{ tr('private_ip') }}
+                    <t-select v-model="region.private_ip" class="action-control" :options="actions" :disabled="!!busy" />
+                  </label>
                   <t-tag v-for="family in ['ipv4', 'ipv6']" :key="family" variant="light"
                     :theme="dbTagTheme(family)">
                     {{ dbTagLabel(family) }}
@@ -154,6 +157,7 @@
                 <t-alert v-if="provinceDbWarning" theme="warning" :message="provinceDbWarning" />
                 <t-alert v-if="region.enabled && region.fallback === 'deny'" theme="warning" :message="tr('fallback_warning')" />
                 <t-alert v-if="region.enabled && region.unknown === 'deny'" theme="warning" :message="tr('strict_warning')" />
+                <t-alert v-if="region.enabled && region.private_ip === 'deny'" theme="warning" :message="tr('private_ip_warning')" />
                 <div class="protection-bar">
                   <strong>{{ tr('rules') }}</strong>
                   <t-button variant="outline" size="small" :disabled="!!busy || region.rules.length >= MAX_RULES"
@@ -203,7 +207,7 @@
                   </label>
                   <t-select v-if="previewCountry === 'CN'" v-model="previewProvince" class="province-control"
                     :options="previewCNProvinces" filterable />
-                  <t-input v-else-if="previewCountry !== 'unknown' && !isSpecialRegion(previewCountry)"
+                  <t-input v-else-if="previewCountry !== 'unknown' && previewCountry !== 'private' && !isSpecialRegion(previewCountry)"
                     v-model="previewProvince" class="province-control" clearable
                     :placeholder="tr('preview_province_placeholder')" />
                   <span class="preview-result" aria-live="polite">{{ previewResult }}</span>
@@ -351,7 +355,11 @@ const cnProvinceOptions = computed(() => [
   ...cnProvinces.value.map((value) => ({ value, label: value })),
 ]);
 
-const previewCountries = computed(() => [{ value: 'unknown', label: tr('unknown_value') }, ...countries.value]);
+const previewCountries = computed(() => [
+  { value: 'unknown', label: tr('unknown_value') },
+  { value: 'private', label: tr('private_ip_value') },
+  ...countries.value,
+]);
 
 const previewCNProvinces = computed(() => [
   { value: '', label: tr('preview_province_unknown') },
@@ -415,6 +423,9 @@ const willDisableWhitelist = computed(
 
 const previewResult = computed(() => {
   if (!region.value.enabled) return tr('preview_off');
+  if (previewCountry.value === 'private') {
+    return tr(`preview_private_${region.value.private_ip || region.value.unknown}`);
+  }
   if (previewCountry.value === 'unknown') return tr(`preview_unknown_${region.value.unknown}`);
   const prov = String(previewProvince.value || '').trim();
   for (let i = 0; i < region.value.rules.length; i += 1) {
@@ -517,6 +528,7 @@ async function reload(reset?: string) {
         enabled: data.region.enabled,
         fallback: data.region.fallback,
         unknown: data.region.unknown,
+        private_ip: data.region.private_ip || data.region.unknown || 'allow',
         rules: (data.region.rules || []).map(ruleData),
       },
       ddns: { revision: data.ddns.revision, bindings: (data.ddns.bindings || []).map(bindingData) },
