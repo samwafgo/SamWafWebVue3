@@ -43,8 +43,49 @@
             </t-option>
           </t-select>
         </t-form-item>
+        <t-form-item v-if="isCurrentRuleBlockAction" :label="t('page.rule.safe_bot.field_label')" name="exempt_safe_bot">
+          <div style="width: 100%; max-width: 680px">
+            <div style="display: flex; align-items: center; gap: 10px">
+              <t-switch :value="exemptSafeBot === 1" @change="onExemptSafeBotSwitchChange" />
+              <span style="font-weight: 500">{{ t('page.rule.safe_bot.switch_label') }}</span>
+            </div>
+            <div style="font-size: 12px; color: var(--td-text-color-secondary); margin-top: 6px; line-height: 1.5">
+              {{ t('page.rule.safe_bot.field_help') }}
+              <t-link theme="primary" hover="color" size="small" style="margin-left: 6px" @click="goToBotPack">
+                {{ t('page.rule.safe_bot.link_bot_pack') }} ↗
+              </t-link>
+            </div>
+          </div>
+        </t-form-item>
       </t-card>
       <!--Base Info End-->
+
+      <!-- 规则配置建议（集中收纳内网排除 / 放行蜘蛛 / 正则语法 / 性能提醒） -->
+      <div v-if="ruleAdvisories.length > 0" class="rule-advisory-panel">
+        <div class="rule-advisory-head">
+          <span class="rule-advisory-title">
+            {{ t('page.rule.safe_bot.advisory_title') }}（{{ ruleAdvisories.length }}）
+          </span>
+        </div>
+        <div class="rule-advisory-list">
+          <div v-for="item in ruleAdvisories" :key="item.key" class="rule-advisory-item">
+            <t-tag :theme="item.theme" variant="light" size="small" class="rule-advisory-tag">
+              {{ item.levelLabel }}
+            </t-tag>
+            <span class="rule-advisory-text">{{ item.text }}</span>
+            <t-button
+              v-if="item.actionLabel"
+              size="small"
+              variant="outline"
+              :theme="item.theme"
+              class="rule-advisory-btn"
+              @click="handleAdvisoryAction(item.action)"
+            >
+              {{ item.actionLabel }}
+            </t-button>
+          </div>
+        </div>
+      </div>
 
       <!--UI Rule -->
       <div v-if="formData.is_manual_rule == '0'">
@@ -135,23 +176,6 @@
               </t-col>
             </t-row>
           </t-card>
-          <t-alert v-if="showUiGeoIntranetWarn" theme="warning" style="margin-top: 12px">
-            <template #message>
-              <span>{{ t('page.rule.detail.geo_intranet_warn_ui') }}</span>
-              <t-button
-                v-if="canAutoAppendUiIntranetExclude"
-                size="small"
-                variant="outline"
-                theme="warning"
-                style="margin-left: 12px"
-                @click="appendUiIntranetExclude"
-              >
-                {{ t('page.rule.detail.geo_intranet_fix_btn') }}
-              </t-button>
-            </template>
-          </t-alert>
-          <t-alert v-if="showUiRegexRe2Warn" theme="error" :message="t('page.rule.detail.regex_re2_warn')" style="margin-top: 10px" />
-          <t-alert v-if="showUiRegexBodyWarn" theme="warning" :message="t('page.rule.detail.regex_body_warn')" style="margin-top: 10px" />
         </t-card>
         <!--规则编排 结束-->
 
@@ -232,16 +256,6 @@
                 </t-button>
               </div>
               <write-rule :valuecontent="formCodemirrorContent" @edtinput="(v: string) => (formCodemirrorContent = v)" />
-              <t-alert v-if="showManualGeoIntranetWarn" theme="warning" style="margin-top: 10px">
-                <template #message>
-                  <span>{{ t('page.rule.detail.geo_intranet_warn_manual') }}</span>
-                  <t-button size="small" variant="outline" theme="warning" style="margin-left: 12px" @click="appendManualIntranetExclude">
-                    {{ t('page.rule.detail.geo_intranet_fix_btn') }}
-                  </t-button>
-                </template>
-              </t-alert>
-              <t-alert v-if="showManualRegexRe2Warn" theme="error" :message="t('page.rule.detail.regex_re2_warn')" style="margin-top: 10px" />
-              <t-alert v-if="showManualRegexBodyWarn" theme="warning" :message="t('page.rule.detail.regex_body_warn')" style="margin-top: 10px" />
 
               <div class="rule-example-container">
                 <!-- 顶部工具条：分类 + 视图切换 -->
@@ -789,6 +803,130 @@ const showManualRegexBodyWarn = computed(() => {
   return /RF\s*\.\s*RegexMatch(?:IgnoreCase)?\s*\(\s*MF\s*\.\s*BODY\b/.test(code);
 });
 
+const exemptSafeBot = ref(0);
+const exemptSafeBotTouched = ref(false);
+
+const isCurrentRuleBlockAction = computed(() => {
+  if (formData.value.is_manual_rule == '1') {
+    const code = formCodemirrorContent.value || formData.value.rule_content || '';
+    return !/RF\s*\.\s*(Allow|AllowAll|AllowField|Log)\s*\(/.test(code);
+  }
+  const action = formData.value.rule_action || 'deny';
+  return action !== 'allow' && action !== 'log';
+});
+
+const isCurrentRuleGeoCondition = computed(() => {
+  if (formData.value.is_manual_rule == '1') {
+    const code = formCodemirrorContent.value || formData.value.rule_content || '';
+    return /MF\s*\.\s*(COUNTRY|COUNTRY_CODE|PROVINCE|CITY)\b|RF\s*\.\s*(MatchCountry|MatchProvince)\s*\(/.test(code);
+  }
+  const list: any[] = formData.value.rule_condition?.relation_detail || [];
+  return list.some((c) => ['COUNTRY', 'COUNTRY_CODE', 'PROVINCE', 'CITY'].includes(c.attr));
+});
+
+const showGeoSafeBotWarn = computed(() => {
+  if (!isCurrentRuleBlockAction.value || exemptSafeBot.value === 1) return false;
+  if (!isCurrentRuleGeoCondition.value) return false;
+  if (formData.value.is_manual_rule == '1') {
+    const code = formCodemirrorContent.value || formData.value.rule_content || '';
+    if (/IsSafeBot|IsStrongSafeBot/.test(code)) return false;
+    return /MF\s*\.\s*COUNTRY\s*!=/.test(code);
+  }
+  const list: any[] = formData.value.rule_condition?.relation_detail || [];
+  if (list.some((c) => c.attr === 'IsSafeBot()')) return false;
+  return list.some((c) => c.attr === 'COUNTRY' && c.attr_judge === '!=' && String(c.attr_val || '').trim() !== '');
+});
+
+interface RuleAdvisoryItem {
+  key: string;
+  theme: 'danger' | 'warning' | 'primary';
+  levelLabel: string;
+  text: string;
+  action?: string;
+  actionLabel?: string;
+}
+
+const ruleAdvisories = computed<RuleAdvisoryItem[]>(() => {
+  const items: RuleAdvisoryItem[] = [];
+  if (showUiRegexRe2Warn.value || showManualRegexRe2Warn.value) {
+    items.push({
+      key: 'regex_re2',
+      theme: 'danger',
+      levelLabel: t('page.rule.safe_bot.advisory_level_error'),
+      text: t('page.rule.detail.regex_re2_warn'),
+    });
+  }
+  if (showUiGeoIntranetWarn.value) {
+    items.push({
+      key: 'geo_intranet_ui',
+      theme: 'warning',
+      levelLabel: t('page.rule.safe_bot.advisory_level_warn'),
+      text: t('page.rule.detail.geo_intranet_warn_ui'),
+      action: canAutoAppendUiIntranetExclude.value ? 'ui_intranet' : '',
+      actionLabel: canAutoAppendUiIntranetExclude.value ? t('page.rule.detail.geo_intranet_fix_btn') : '',
+    });
+  }
+  if (showManualGeoIntranetWarn.value) {
+    items.push({
+      key: 'geo_intranet_manual',
+      theme: 'warning',
+      levelLabel: t('page.rule.safe_bot.advisory_level_warn'),
+      text: t('page.rule.detail.geo_intranet_warn_manual'),
+      action: 'manual_intranet',
+      actionLabel: t('page.rule.detail.geo_intranet_fix_btn'),
+    });
+  }
+  if (showGeoSafeBotWarn.value) {
+    items.push({
+      key: 'geo_safe_bot',
+      theme: 'warning',
+      levelLabel: t('page.rule.safe_bot.advisory_level_warn'),
+      text: t('page.rule.safe_bot.geo_warn'),
+      action: 'enable_safe_bot',
+      actionLabel: t('page.rule.safe_bot.geo_warn_btn'),
+    });
+  }
+  if (showUiRegexBodyWarn.value || showManualRegexBodyWarn.value) {
+    items.push({
+      key: 'regex_body',
+      theme: 'primary',
+      levelLabel: t('page.rule.safe_bot.advisory_level_perf'),
+      text: t('page.rule.detail.regex_body_warn'),
+    });
+  }
+  return items;
+});
+
+watch(isCurrentRuleGeoCondition, (isGeo) => {
+  if (op_type.value === 'add' && isGeo && isCurrentRuleBlockAction.value && !exemptSafeBotTouched.value) {
+    exemptSafeBot.value = 1;
+  }
+});
+
+function onExemptSafeBotSwitchChange(val: any) {
+  exemptSafeBotTouched.value = true;
+  exemptSafeBot.value = val ? 1 : 0;
+}
+
+function enableExemptSafeBotQuick() {
+  exemptSafeBotTouched.value = true;
+  exemptSafeBot.value = 1;
+}
+
+function goToBotPack() {
+  router.push({ name: 'WafBotPack' });
+}
+
+function handleAdvisoryAction(action?: string) {
+  if (action === 'ui_intranet') {
+    appendUiIntranetExclude();
+  } else if (action === 'manual_intranet') {
+    appendManualIntranetExclude();
+  } else if (action === 'enable_safe_bot') {
+    enableExemptSafeBotQuick();
+  }
+}
+
 function appendUiIntranetExclude() {
   if (!formData.value.rule_condition) return;
   const list: any[] = formData.value.rule_condition.relation_detail || [];
@@ -839,6 +977,8 @@ function resetFormData() {
   fromLogContentStr.value = '';
   fromSourcePoint.value = '';
   op_rule_no.value = '';
+  exemptSafeBot.value = 0;
+  exemptSafeBotTouched.value = false;
 }
 
 function backPage() {
@@ -861,6 +1001,8 @@ function getDetail(id: string) {
       if (res.code === 0) {
         formData.value = JSON.parse(res.data.rule_content_json);
         formData.value.rule_status = res.data.rule_status;
+        exemptSafeBot.value = res.data.exempt_safe_bot === 1 ? 1 : 0;
+        exemptSafeBotTouched.value = true;
         // 老规则没有动作字段，补默认值（拦截），保证界面正常显示且行为不变
         if (!formData.value.rule_action) formData.value.rule_action = 'deny';
         if (!formData.value.rule_action_skips) formData.value.rule_action_skips = [];
@@ -887,6 +1029,7 @@ const onSubmit: FormProps['onSubmit'] = ({ firstError }) => {
       rule_content: formCodemirrorContent.value,
       rule_code: ruleuuid.value,
       rule_status: formData.value.rule_status,
+      exempt_safe_bot: isCurrentRuleBlockAction.value ? exemptSafeBot.value : 0,
     };
     wafRuleAddApi(postdata)
       .then((res) => {
@@ -906,6 +1049,7 @@ const onSubmit: FormProps['onSubmit'] = ({ firstError }) => {
       is_manual_rule: parseInt(formData.value.is_manual_rule),
       rule_content: formCodemirrorContent.value,
       rule_status: formData.value.rule_status,
+      exempt_safe_bot: isCurrentRuleBlockAction.value ? exemptSafeBot.value : 0,
     };
     wafRuleEditApi(postdata)
       .then((res) => {
@@ -1730,5 +1874,57 @@ onMounted(() => {
   display: flex;
   gap: 8px;
   margin-top: 8px;
+}
+
+.rule-advisory-panel {
+  margin: 12px 0;
+  padding: 12px 16px;
+  border-radius: 3px;
+  border: 1px solid var(--td-warning-color-3, #ffd9c2);
+  background-color: var(--td-warning-color-1, #fff6f0);
+}
+
+.rule-advisory-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+
+.rule-advisory-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--td-text-color-primary);
+}
+
+.rule-advisory-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.rule-advisory-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.rule-advisory-tag,
+.rule-advisory-btn {
+  flex-shrink: 0;
+}
+
+.rule-advisory-text {
+  flex: 1;
+  min-width: 240px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--td-text-color-primary);
+}
+
+:root[theme-mode='dark'] .rule-advisory-panel {
+  background-color: var(--td-bg-color-secondarycontainer);
+  border-color: var(--td-component-border);
 }
 </style>
